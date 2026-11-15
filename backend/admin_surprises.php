@@ -501,37 +501,20 @@ require_once 'admin_header.php';
                     class="border border-slate-200 rounded-xl p-5 bg-slate-50/50 flex flex-col justify-between space-y-4 hover:border-amber-400 transition-colors shadow-2xs">
                     <div class="space-y-3">
                         <div class="flex justify-between items-start gap-2">
-                            <div class="flex-1 min-w-0">
-                                <div class="flex items-center gap-1.5 flex-wrap">
+                            <div>
+                                <span
+                                    class="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-slate-200 text-slate-700">Order
+                                    #<?php echo (int)$exp['display_order']; ?></span>
+                                <?php if (!empty($exp['badge'])): ?>
                                     <span
-                                        class="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-slate-200 text-slate-700">Order
-                                        #<?php echo (int)$exp['display_order']; ?></span>
-                                    <?php if (!empty($exp['badge'])): ?>
-                                        <span
-                                            class="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-200"><?php echo htmlspecialchars($exp['badge']); ?></span>
-                                    <?php endif; ?>
-                                    <span
-                                        class="text-xs px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold border border-amber-200">Bespoke Experience</span>
-                                </div>
-                                <h4 class="font-serif font-bold text-base text-slate-900 mt-1.5">
+                                        class="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-200 ml-1"><?php echo htmlspecialchars($exp['badge']); ?></span>
+                                <?php endif; ?>
+                                <h4 class="font-serif font-bold text-base text-slate-900 mt-1">
                                     <?php echo htmlspecialchars($exp['title']); ?>
                                 </h4>
                             </div>
-                            <!-- TOP ACTION CONTROLS (Always visible immediately in card header) -->
-                            <div class="flex items-center gap-1.5 shrink-0">
-                                <button type="button" onclick="editExpById(<?php echo (int)$exp['id']; ?>)"
-                                    class="px-3 py-1 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors shadow-2xs cursor-pointer">
-                                    ✏️ Edit
-                                </button>
-                                <form method="POST" onsubmit="return confirm('Delete this experience?');" class="inline">
-                                    <input type="hidden" name="action" value="delete_experience">
-                                    <input type="hidden" name="id" value="<?php echo (int)$exp['id']; ?>">
-                                    <button type="submit"
-                                        class="px-2.5 py-1 bg-rose-50 text-rose-600 rounded-lg text-xs font-semibold hover:bg-rose-100 transition-colors cursor-pointer">
-                                        Delete
-                                    </button>
-                                </form>
-                            </div>
+                            <span
+                                class="text-xs px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold border border-amber-200 shrink-0">Bespoke Experience</span>
                         </div>
 
                         <?php if (!empty($exp['subtitle'])): ?>
