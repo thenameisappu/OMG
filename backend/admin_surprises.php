@@ -224,7 +224,7 @@ function handleExperienceImageUpload(string $fileKey, string $title = '', string
 
 // 1. Save / Update Experience (Supports Multiple 16:9 Images for 10-Second Auto-Rolling Slideshow)
 if (isset($_POST['action']) && $_POST['action'] === 'save_experience') {
-    $id = $_POST['id'] ?? null;
+    $id = !empty($_POST['id']) ? (int)$_POST['id'] : null;
     $title = trim($_POST['title'] ?? '');
     $subtitle = trim($_POST['subtitle'] ?? '');
     $description = trim($_POST['description'] ?? '');
@@ -292,6 +292,26 @@ if (isset($_POST['action']) && $_POST['action'] === 'save_experience') {
 
         $all_images = array_merge($existing_images, $uploaded_images, $direct_urls);
         $all_images = array_values(array_unique(array_filter($all_images)));
+
+        // Safe DB lookup fallback for existing experience if images array is still empty
+        if ($id && empty($all_images) && !$remove_image) {
+            $currStmt = $db->prepare("SELECT `image`, `images` FROM `surprise_experiences` WHERE `id` = :id LIMIT 1");
+            $currStmt->execute([':id' => $id]);
+            $currRow = $currStmt->fetch(PDO::FETCH_ASSOC);
+            if ($currRow) {
+                $currImgs = [];
+                if (!empty($currRow['images'])) {
+                    $dec = json_decode($currRow['images'], true);
+                    if (is_array($dec)) $currImgs = array_values(array_filter($dec));
+                }
+                if (empty($currImgs) && !empty($currRow['image'])) {
+                    $currImgs = [$currRow['image']];
+                }
+                if (!empty($currImgs)) {
+                    $all_images = $currImgs;
+                }
+            }
+        }
 
         $image = !empty($all_images) ? $all_images[0] : '';
         $images_json = json_encode($all_images);
@@ -465,39 +485,67 @@ require_once 'admin_header.php';
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <?php if (empty($experiences)): ?>
+                <div class="col-span-full py-12 text-center text-slate-400 italic">No experiences found. Click "+ Add New Experience" above to create one.</div>
+            <?php endif; ?>
             <?php foreach ($experiences as $exp): ?>
                 <?php
-                $feats = json_decode($exp['features'], true);
-                $featsList = is_array($feats) ? implode(', ', $feats) : $exp['features'];
+                $feats = json_decode($exp['features'] ?? '', true);
+                if (is_string($feats)) {
+                    $secondDec = json_decode($feats, true);
+                    if (is_array($secondDec)) $feats = $secondDec;
+                }
+                $featsList = is_array($feats) ? implode(', ', $feats) : ($exp['features'] ?? '');
                 ?>
                 <div
-                    class="border border-slate-200 rounded-xl p-5 bg-slate-50/50 flex flex-col justify-between space-y-4 hover:border-amber-400 transition-colors">
+                    class="border border-slate-200 rounded-xl p-5 bg-slate-50/50 flex flex-col justify-between space-y-4 hover:border-amber-400 transition-colors shadow-2xs">
                     <div class="space-y-3">
                         <div class="flex justify-between items-start gap-2">
-                            <div>
-                                <span
-                                    class="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-slate-200 text-slate-700">Order
-                                    #<?php echo $exp['display_order']; ?></span>
-                                <?php if ($exp['badge']): ?>
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center gap-1.5 flex-wrap">
                                     <span
-                                        class="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-200 ml-1"><?php echo htmlspecialchars($exp['badge']); ?></span>
-                                <?php endif; ?>
-                                <h4 class="font-serif font-bold text-base text-slate-900 mt-1">
+                                        class="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-slate-200 text-slate-700">Order
+                                        #<?php echo (int)$exp['display_order']; ?></span>
+                                    <?php if (!empty($exp['badge'])): ?>
+                                        <span
+                                            class="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-200"><?php echo htmlspecialchars($exp['badge']); ?></span>
+                                    <?php endif; ?>
+                                    <span
+                                        class="text-xs px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold border border-amber-200">Bespoke Experience</span>
+                                </div>
+                                <h4 class="font-serif font-bold text-base text-slate-900 mt-1.5">
                                     <?php echo htmlspecialchars($exp['title']); ?>
                                 </h4>
                             </div>
-                            <span
-                                class="text-xs px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold border border-amber-200">Bespoke Experience</span>
+                            <!-- TOP ACTION CONTROLS (Always visible immediately in card header) -->
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button type="button" onclick="editExpById(<?php echo (int)$exp['id']; ?>)"
+                                    class="px-3 py-1 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors shadow-2xs cursor-pointer">
+                                    ✏️ Edit
+                                </button>
+                                <form method="POST" onsubmit="return confirm('Delete this experience?');" class="inline">
+                                    <input type="hidden" name="action" value="delete_experience">
+                                    <input type="hidden" name="id" value="<?php echo (int)$exp['id']; ?>">
+                                    <button type="submit"
+                                        class="px-2.5 py-1 bg-rose-50 text-rose-600 rounded-lg text-xs font-semibold hover:bg-rose-100 transition-colors cursor-pointer">
+                                        Delete
+                                    </button>
+                                </form>
+                            </div>
                         </div>
-                        <p class="text-xs text-slate-500 italic"><?php echo htmlspecialchars($exp['subtitle']); ?></p>
-                        <p class="text-xs text-slate-600 line-clamp-2"><?php echo htmlspecialchars($exp['description']); ?>
-                        </p>
+
+                        <?php if (!empty($exp['subtitle'])): ?>
+                            <p class="text-xs text-slate-500 italic"><?php echo htmlspecialchars($exp['subtitle']); ?></p>
+                        <?php endif; ?>
+                        <?php if (!empty($exp['description'])): ?>
+                            <p class="text-xs text-slate-600 line-clamp-2"><?php echo htmlspecialchars($exp['description']); ?></p>
+                        <?php endif; ?>
 
                         <?php
                         $expImages = [];
                         if (!empty($exp['images'])) {
                             $decoded = json_decode($exp['images'], true);
-                            if (is_array($decoded)) $expImages = array_filter($decoded);
+                            if (is_array($decoded)) $expImages = array_values(array_filter($decoded));
                         }
                         if (empty($expImages) && !empty($exp['image'])) {
                             $expImages = [$exp['image']];
@@ -506,8 +554,12 @@ require_once 'admin_header.php';
                         ?>
                         <div class="flex items-center gap-3 pt-2">
                             <div class="relative shrink-0">
-                                <img src="<?php echo htmlspecialchars($exp['image']); ?>"
-                                    class="w-20 h-12 object-cover rounded-lg border border-slate-200" alt="Exp Image">
+                                <?php if (!empty($exp['image'])): ?>
+                                    <img src="<?php echo htmlspecialchars($exp['image']); ?>"
+                                        class="w-20 h-12 object-cover rounded-lg border border-slate-200" alt="Exp Image">
+                                <?php else: ?>
+                                    <div class="w-20 h-12 rounded-lg border border-slate-200 bg-slate-100 flex items-center justify-center text-slate-400 text-xs">No image</div>
+                                <?php endif; ?>
                                 <?php if ($imgCount > 1): ?>
                                     <span class="absolute -top-1.5 -right-1.5 px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-amber-500 text-black shadow-xs">
                                         <?php echo $imgCount; ?> imgs
@@ -519,24 +571,25 @@ require_once 'admin_header.php';
                                     <span class="text-amber-800 font-bold block mb-0.5">🔄 <?php echo $imgCount; ?> Images (10s auto-roll)</span>
                                 <?php endif; ?>
                                 <strong class="text-slate-700 block mb-0.5">Features:</strong>
-                                <span class="truncate block"><?php echo htmlspecialchars($featsList); ?></span>
+                                <span class="truncate block text-slate-600"><?php echo !empty($featsList) ? htmlspecialchars($featsList) : 'Standard luxury coordination'; ?></span>
                             </div>
                         </div>
                     </div>
 
                     <div class="flex items-center justify-between pt-3 border-t border-slate-200/60 text-xs">
                         <span
-                            class="<?php echo $exp['is_active'] ? 'text-emerald-600 font-semibold' : 'text-slate-400'; ?>">
-                            <?php echo $exp['is_active'] ? '● Active' : '○ Disabled'; ?>
+                            class="<?php echo !empty($exp['is_active']) ? 'text-emerald-600 font-semibold flex items-center gap-1.5' : 'text-slate-400 flex items-center gap-1.5'; ?>">
+                            <span class="w-2 h-2 rounded-full <?php echo !empty($exp['is_active']) ? 'bg-emerald-500' : 'bg-slate-300'; ?>"></span>
+                            <?php echo !empty($exp['is_active']) ? 'Active on Site' : 'Disabled'; ?>
                         </span>
                         <div class="flex items-center gap-2">
-                            <button onclick='editExp(<?php echo json_encode($exp); ?>)'
-                                class="px-3 py-1 bg-slate-800 text-white rounded-lg font-medium hover:bg-slate-900">Edit</button>
+                            <button type="button" onclick="editExpById(<?php echo (int)$exp['id']; ?>)"
+                                class="px-3 py-1 bg-slate-800 text-white rounded-lg font-medium hover:bg-slate-900 transition-colors cursor-pointer">Edit</button>
                             <form method="POST" onsubmit="return confirm('Delete this experience?');" class="inline">
                                 <input type="hidden" name="action" value="delete_experience">
-                                <input type="hidden" name="id" value="<?php echo $exp['id']; ?>">
+                                <input type="hidden" name="id" value="<?php echo (int)$exp['id']; ?>">
                                 <button type="submit"
-                                    class="px-3 py-1 bg-rose-50 text-rose-600 rounded-lg font-medium hover:bg-rose-100">Delete</button>
+                                    class="px-3 py-1 bg-rose-50 text-rose-600 rounded-lg font-medium hover:bg-rose-100 transition-colors cursor-pointer">Delete</button>
                             </form>
                         </div>
                     </div>
@@ -594,13 +647,13 @@ require_once 'admin_header.php';
                             </td>
                             <td class="py-3.5 px-4 text-right">
                                 <div class="flex items-center justify-end gap-2">
-                                    <button onclick='editUpg(<?php echo json_encode($upg); ?>)'
-                                        class="px-2.5 py-1 bg-slate-800 text-white rounded text-xs font-medium">Edit</button>
+                                    <button type="button" onclick="editUpgById(<?php echo (int)$upg['id']; ?>)"
+                                        class="px-2.5 py-1 bg-slate-800 text-white rounded text-xs font-medium hover:bg-slate-900 transition-colors cursor-pointer">Edit</button>
                                     <form method="POST" onsubmit="return confirm('Delete this upgrade?');" class="inline">
                                         <input type="hidden" name="action" value="delete_upgrade">
-                                        <input type="hidden" name="id" value="<?php echo $upg['id']; ?>">
+                                        <input type="hidden" name="id" value="<?php echo (int)$upg['id']; ?>">
                                         <button type="submit"
-                                            class="px-2.5 py-1 bg-rose-50 text-rose-600 rounded text-xs font-medium">Delete</button>
+                                            class="px-2.5 py-1 bg-rose-50 text-rose-600 rounded text-xs font-medium hover:bg-rose-100 transition-colors cursor-pointer">Delete</button>
                                     </form>
                                 </div>
                             </td>
@@ -618,13 +671,13 @@ require_once 'admin_header.php';
 <div id="expModal"
     class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white max-w-lg w-full rounded-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-        <h3 id="expModalTitle" class="text-lg font-serif font-bold text-slate-900 border-b border-slate-100 pb-3">Add
-            Experience</h3>
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h3 id="expModalTitle" class="text-lg font-serif font-bold text-slate-900">Add Experience</h3>
+            <button type="button" onclick="closeExpModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer leading-none">✕</button>
+        </div>
         <form method="POST" enctype="multipart/form-data" class="space-y-4">
             <input type="hidden" name="action" value="save_experience">
             <input type="hidden" id="exp_id" name="id" value="">
-            <input type="hidden" id="exp_existing_image" name="existing_image" value="">
-            <input type="hidden" id="exp_remove_image" name="remove_image" value="0">
 
             <div>
                 <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Title</label>
@@ -734,8 +787,10 @@ require_once 'admin_header.php';
 <div id="upgModal"
     class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white max-w-md w-full rounded-2xl p-6 shadow-2xl space-y-4">
-        <h3 id="upgModalTitle" class="text-lg font-serif font-bold text-slate-900 border-b border-slate-100 pb-3">Add
-            Upgrade</h3>
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h3 id="upgModalTitle" class="text-lg font-serif font-bold text-slate-900">Add Upgrade</h3>
+            <button type="button" onclick="closeUpgModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer leading-none">✕</button>
+        </div>
         <form method="POST" class="space-y-4">
             <input type="hidden" name="action" value="save_upgrade">
             <input type="hidden" id="upg_id" name="id" value="">
@@ -790,7 +845,30 @@ require_once 'admin_header.php';
 </div>
 
 <script>
+    const experiencesData = <?php echo json_encode($experiences, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?> || [];
+    const upgradesData = <?php echo json_encode($upgrades, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?> || [];
+
     let currentExpImages = [];
+
+    function editExpById(id) {
+        const exp = experiencesData.find(e => Number(e.id) === Number(id));
+        if (!exp) {
+            console.error('Experience not found for ID:', id);
+            alert('Could not find experience details for ID #' + id);
+            return;
+        }
+        editExp(exp);
+    }
+
+    function editUpgById(id) {
+        const upg = upgradesData.find(u => Number(u.id) === Number(id));
+        if (!upg) {
+            console.error('Upgrade not found for ID:', id);
+            alert('Could not find upgrade details for ID #' + id);
+            return;
+        }
+        editUpg(upg);
+    }
 
     function renderExpImages() {
         const container = document.getElementById('exp_images_grid_container');
@@ -801,46 +879,50 @@ require_once 'admin_header.php';
         const fallbackExistingImg = document.getElementById('exp_existing_image');
 
         if (!currentExpImages || currentExpImages.length === 0) {
-            container.classList.add('hidden');
-            existingJsonInput.value = '[]';
-            fallbackExistingImg.value = '';
+            if (container) container.classList.add('hidden');
+            if (existingJsonInput) existingJsonInput.value = '[]';
+            if (fallbackExistingImg) fallbackExistingImg.value = '';
             return;
         }
 
-        container.classList.remove('hidden');
-        countLabel.textContent = currentExpImages.length + (currentExpImages.length === 1 ? ' Image' : ' Images');
+        if (container) container.classList.remove('hidden');
+        if (countLabel) countLabel.textContent = currentExpImages.length + (currentExpImages.length === 1 ? ' Image' : ' Images');
 
-        if (currentExpImages.length > 1) {
-            autoRollHint.classList.remove('hidden');
-        } else {
-            autoRollHint.classList.add('hidden');
+        if (autoRollHint) {
+            if (currentExpImages.length > 1) {
+                autoRollHint.classList.remove('hidden');
+            } else {
+                autoRollHint.classList.add('hidden');
+            }
         }
 
-        grid.innerHTML = '';
-        currentExpImages.forEach((img, idx) => {
-            const card = document.createElement('div');
-            card.className = 'relative aspect-video rounded-lg overflow-hidden border border-slate-200 shadow-xs bg-slate-900 group';
-            card.innerHTML = `
-                <img src="${img.url}" class="w-full h-full object-cover" alt="Slide ${idx + 1}">
-                <div class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center p-1">
-                    <button type="button" onclick="removeExpImageAt(${idx})" class="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold rounded shadow cursor-pointer">
-                        ✕ Remove
-                    </button>
-                </div>
-                <div class="absolute top-1 left-1">
-                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${idx === 0 ? 'bg-amber-500 text-black' : 'bg-black/60 text-white'}">
-                        ${idx === 0 ? '★ Cover' : '#' + (idx + 1)}
-                    </span>
-                </div>
-            `;
-            grid.appendChild(card);
-        });
+        if (grid) {
+            grid.innerHTML = '';
+            currentExpImages.forEach((img, idx) => {
+                const card = document.createElement('div');
+                card.className = 'relative aspect-video rounded-lg overflow-hidden border border-slate-200 shadow-xs bg-slate-900 group';
+                card.innerHTML = `
+                    <img src="${img.url}" class="w-full h-full object-cover" alt="Slide ${idx + 1}">
+                    <div class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center p-1">
+                        <button type="button" onclick="removeExpImageAt(${idx})" class="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold rounded shadow cursor-pointer">
+                            ✕ Remove
+                        </button>
+                    </div>
+                    <div class="absolute top-1 left-1">
+                        <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${idx === 0 ? 'bg-amber-500 text-black' : 'bg-black/60 text-white'}">
+                            ${idx === 0 ? '★ Cover' : '#' + (idx + 1)}
+                        </span>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
 
         const existingUrls = currentExpImages
             .filter(item => item.type === 'existing')
             .map(item => item.url);
-        existingJsonInput.value = JSON.stringify(existingUrls);
-        fallbackExistingImg.value = existingUrls[0] || '';
+        if (existingJsonInput) existingJsonInput.value = JSON.stringify(existingUrls);
+        if (fallbackExistingImg) fallbackExistingImg.value = existingUrls[0] || '';
     }
 
     function handleMultipleFileSelect(input) {
@@ -903,7 +985,8 @@ require_once 'admin_header.php';
                 });
             }
         });
-        document.getElementById('exp_image_urls').value = '';
+        const urlInput = document.getElementById('exp_image_urls');
+        if (urlInput) urlInput.value = '';
         renderExpImages();
     }
 
@@ -915,21 +998,24 @@ require_once 'admin_header.php';
         document.getElementById('exp_description').value = '';
         if (document.getElementById('exp_price')) document.getElementById('exp_price').value = '0';
         document.getElementById('exp_badge').value = '';
-        document.getElementById('exp_existing_image').value = '';
-        document.getElementById('exp_existing_images_json').value = '[]';
-        document.getElementById('exp_remove_image').value = '0';
-        document.getElementById('exp_image_files').value = '';
-        document.getElementById('exp_image_urls').value = '';
+        if (document.getElementById('exp_existing_image')) document.getElementById('exp_existing_image').value = '';
+        if (document.getElementById('exp_existing_images_json')) document.getElementById('exp_existing_images_json').value = '[]';
+        if (document.getElementById('exp_remove_image')) document.getElementById('exp_remove_image').value = '0';
+        if (document.getElementById('exp_image_files')) document.getElementById('exp_image_files').value = '';
+        if (document.getElementById('exp_image_urls')) document.getElementById('exp_image_urls').value = '';
         currentExpImages = [];
         renderExpImages();
         document.getElementById('exp_features').value = '';
         document.getElementById('exp_order').value = '1';
         document.getElementById('exp_active').checked = true;
-        document.getElementById('expModal').classList.remove('hidden');
+
+        const modal = document.getElementById('expModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
     }
 
     function editExp(exp) {
-        document.getElementById('expModalTitle').innerText = 'Edit Experience';
+        document.getElementById('expModalTitle').innerText = 'Edit Experience: ' + (exp.title || '');
         document.getElementById('exp_id').value = exp.id;
         document.getElementById('exp_title').value = exp.title || '';
         document.getElementById('exp_subtitle').value = exp.subtitle || '';
@@ -943,6 +1029,9 @@ require_once 'admin_header.php';
         if (exp.images) {
             try {
                 imgList = typeof exp.images === 'string' ? JSON.parse(exp.images) : exp.images;
+                if (typeof imgList === 'string') {
+                    imgList = JSON.parse(imgList);
+                }
             } catch (e) {
                 imgList = [];
             }
@@ -952,26 +1041,42 @@ require_once 'admin_header.php';
         }
         if (Array.isArray(imgList)) {
             imgList.forEach(u => {
-                if (u) currentExpImages.push({ type: 'existing', url: u, name: u.split('/').pop() });
+                if (u && typeof u === 'string') {
+                    currentExpImages.push({ type: 'existing', url: u, name: u.split('/').pop() });
+                }
             });
         }
         renderExpImages();
 
-        document.getElementById('exp_image_files').value = '';
-        document.getElementById('exp_image_urls').value = '';
-        document.getElementById('exp_remove_image').value = '0';
+        if (document.getElementById('exp_image_files')) document.getElementById('exp_image_files').value = '';
+        if (document.getElementById('exp_image_urls')) document.getElementById('exp_image_urls').value = '';
+        if (document.getElementById('exp_remove_image')) document.getElementById('exp_remove_image').value = '0';
 
         let feats = [];
-        try { feats = JSON.parse(exp.features); } catch (e) { feats = [exp.features]; }
-        document.getElementById('exp_features').value = Array.isArray(feats) ? feats.join('\n') : '';
+        if (exp.features) {
+            try {
+                feats = typeof exp.features === 'string' ? JSON.parse(exp.features) : exp.features;
+                if (typeof feats === 'string') {
+                    feats = JSON.parse(feats);
+                }
+            } catch (e) {
+                feats = [exp.features];
+            }
+        }
+        document.getElementById('exp_features').value = Array.isArray(feats) ? feats.join('\n') : (exp.features || '');
 
         document.getElementById('exp_order').value = exp.display_order || 1;
-        document.getElementById('exp_active').checked = exp.is_active == 1;
-        document.getElementById('expModal').classList.remove('hidden');
+        document.getElementById('exp_active').checked = Number(exp.is_active) === 1;
+
+        const modal = document.getElementById('expModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
     }
 
     function closeExpModal() {
-        document.getElementById('expModal').classList.add('hidden');
+        const modal = document.getElementById('expModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
     }
 
     function openUpgModal() {
@@ -983,24 +1088,45 @@ require_once 'admin_header.php';
         document.getElementById('upg_icon').value = 'Sparkles';
         document.getElementById('upg_order').value = '1';
         document.getElementById('upg_active').checked = true;
-        document.getElementById('upgModal').classList.remove('hidden');
+
+        const modal = document.getElementById('upgModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
     }
 
     function editUpg(upg) {
-        document.getElementById('upgModalTitle').innerText = 'Edit Upgrade';
+        document.getElementById('upgModalTitle').innerText = 'Edit Upgrade: ' + (upg.name || '');
         document.getElementById('upg_id').value = upg.id;
         document.getElementById('upg_name').value = upg.name || '';
         document.getElementById('upg_description').value = upg.description || '';
         if (document.getElementById('upg_price')) document.getElementById('upg_price').value = '0';
         document.getElementById('upg_icon').value = upg.icon || 'Sparkles';
         document.getElementById('upg_order').value = upg.display_order || 1;
-        document.getElementById('upg_active').checked = upg.is_active == 1;
-        document.getElementById('upgModal').classList.remove('hidden');
+        document.getElementById('upg_active').checked = Number(upg.is_active) === 1;
+
+        const modal = document.getElementById('upgModal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
     }
 
     function closeUpgModal() {
-        document.getElementById('upgModal').classList.add('hidden');
+        const modal = document.getElementById('upgModal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
     }
+
+    // Modal click-outside backdrop dismissal
+    ['expModal', 'upgModal'].forEach(function(modalId) {
+        const el = document.getElementById(modalId);
+        if (el) {
+            el.addEventListener('click', function(e) {
+                if (e.target === el) {
+                    if (modalId === 'expModal') closeExpModal();
+                    if (modalId === 'upgModal') closeUpgModal();
+                }
+            });
+        }
+    });
 </script>
 
 <?php require_once 'admin_footer.php'; ?>
