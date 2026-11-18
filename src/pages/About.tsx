@@ -150,14 +150,14 @@ export default function About() {
         </div>
       </section>
 
-      {/* Our Team - Executive Spotlight */}
+      {/* Founder Spotlight */}
       <section className="container mx-auto max-w-6xl px-6 py-20 md:py-28">
         <div className="mb-12 text-center md:text-left">
-          <p className="text-xs font-bold uppercase tracking-[0.25em] text-secondary">Leadership &amp; Floral Artisans</p>
-          <h2 className="mt-3 font-serif text-3xl font-bold text-primary md:text-5xl">The Minds Behind OMG</h2>
+          <p className="text-xs font-bold uppercase tracking-[0.25em] text-secondary">Founder&apos;s Note</p>
+          <h2 className="mt-3 font-serif text-3xl font-bold text-primary md:text-5xl">The Mind Behind OMG</h2>
           <div className="mt-4 h-1 w-24 bg-secondary rounded-full" />
           <p className="mt-3 text-sm text-muted-foreground max-w-xl">
-            Meet the master florists, experience architects, and concierge specialists dedicated to making your celebrations unforgettable.
+            A passion for creativity. A love for surprises. A belief in meaningful gestures is the heart of OhMyGudness.
           </p>
         </div>
         

@@ -862,8 +862,8 @@ export default function Home() {
         <div className="container mb-8 md:mb-12">
           <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
             <div className="space-y-2">
-              <span className="text-secondary font-bold text-xs uppercase tracking-[0.25em]">Our Leadership &amp; Artisans</span>
-              <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold tracking-tight text-primary font-serif">The Minds Behind OMG</h2>
+              <span className="text-secondary font-bold text-xs uppercase tracking-[0.25em]">Our Founder &amp; Story</span>
+              <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold tracking-tight text-primary font-serif">The Mind Behind OMG</h2>
               <div className="h-1 w-24 bg-secondary rounded-full mt-2" />
             </div>
             <Link to="/about" className="text-secondary text-base md:text-lg font-bold flex items-center gap-2 hover:underline hover:gap-3 transition-all whitespace-nowrap">
