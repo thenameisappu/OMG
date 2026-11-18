@@ -16,7 +16,7 @@ export function TeamShowcase({ className }: TeamShowcaseProps) {
         <div className="absolute top-0 right-0 w-96 h-96 bg-secondary/10 rounded-full blur-3xl pointer-events-none" />
 
         <div className="relative z-10 space-y-6 md:space-y-8">
-          
+
           {/* Top Label */}
           <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.25em] text-[#8C6D58] dark:text-secondary">
             <Sparkles className="w-3.5 h-3.5 text-secondary" />
@@ -66,7 +66,7 @@ export function TeamShowcase({ className }: TeamShowcaseProps) {
               </div>
               <div>
                 <h4 className="font-serif text-2xl sm:text-3xl font-bold text-primary tracking-tight">
-                  Aiswarya Setty
+                  Aishwarya Setty
                 </h4>
                 <p className="text-[#8C6D58] dark:text-secondary text-xs sm:text-sm font-bold uppercase tracking-widest mt-0.5">
                   Founder
