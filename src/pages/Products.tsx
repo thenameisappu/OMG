@@ -454,14 +454,14 @@ export default function Products() {
       <div className={`container ${(currentCategory === 'occasions' || currentCategory === 'custom-orders') ? 'pt-12 pb-0' : 'py-14'}`}>
         {/* Toolbar */}
         <div className="flex flex-col gap-4 md:flex-row justify-between items-start md:items-center mb-10 border-b border-border pb-6">
-          <div className="flex gap-1.5 sm:gap-2 overflow-x-auto scrollbar-hide py-1 w-full md:w-auto md:flex-wrap pb-2 -mx-1 px-1">
+          <div className="flex gap-1.5 sm:gap-2 overflow-x-auto scrollbar-hide no-scrollbar py-1 w-full md:w-auto md:flex-wrap pb-2 -mx-1 px-1">
             {categories.map((cat) => (
               <button
                 key={cat.slug}
                 type="button"
                 onClick={() => setSearchParams({ category: cat.slug })}
                 className={cn(
-                  "rounded-full text-xs font-bold tracking-wider px-5 h-10 transition-all duration-300 border outline-none",
+                  "whitespace-nowrap shrink-0 inline-flex items-center justify-center rounded-full text-xs font-bold tracking-wider px-4 sm:px-5 h-10 transition-all duration-300 border outline-none",
                   currentCategory === cat.slug
                     ? "bg-secondary text-primary border-secondary shadow-md gold-glow font-extrabold"
                     : "border-border text-foreground bg-white hover:bg-secondary/20 hover:border-secondary hover:text-primary hover:shadow-sm"
