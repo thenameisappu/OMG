@@ -101,6 +101,9 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({ child
         clearNetworkErrorGlobal();
         setRecoveredMessage(true);
         setTimeout(() => setRecoveredMessage(false), 3000);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('omg_network_restored'));
+        }
       }
     } else {
       reportNetworkErrorGlobal('offline');
@@ -112,6 +115,9 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setIsRetrying(true);
     const online = await checkConnectivity();
     if (online) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('omg_network_restored'));
+      }
       if (globalRetryFn) {
         const fn = globalRetryFn;
         globalRetryFn = null;
@@ -135,8 +141,13 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const handleOnlineEvent = async () => {
       // Browser says online - verify actual connectivity
       const actualOnline = await checkConnectivity();
-      if (actualOnline && globalRetryFn) {
-        retryLastOperation();
+      if (actualOnline) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('omg_network_restored'));
+        }
+        if (globalRetryFn) {
+          retryLastOperation();
+        }
       }
     };
 
@@ -198,6 +209,27 @@ export const useNetworkStatus = () => {
     throw new Error('useNetworkStatus must be used within a NetworkProvider');
   }
   return context;
+};
+
+/**
+ * Hook to automatically trigger data refetch when internet connection is restored
+ * or when the user clicks 'Retry' on the network banner.
+ */
+export const useOnNetworkRestored = (callback: () => void) => {
+  const cbRef = useRef(callback);
+  cbRef.current = callback;
+
+  useEffect(() => {
+    const handler = () => {
+      if (typeof cbRef.current === 'function') {
+        cbRef.current();
+      }
+    };
+    window.addEventListener('omg_network_restored', handler);
+    return () => {
+      window.removeEventListener('omg_network_restored', handler);
+    };
+  }, []);
 };
 
 // Sleek, non-blocking notification banner component

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { cn } from "@/lib/utils";
 import {
@@ -24,9 +24,29 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCart } from '@/contexts/CartContext';
+import { useOnNetworkRestored } from '@/contexts/NetworkContext';
 import { inquiryService, surpriseService } from '@/services/api';
 import SEO from '@/components/common/SEO';
 import ExperienceImageCarousel from '@/components/common/ExperienceImageCarousel';
+
+const SURPRISE_CONFIG_CACHE_KEY = 'omg_surprise_config_cache_v1';
+
+function getInitialCachedSurpriseConfig(): { packages: any[]; upgrades: any[] } {
+  if (typeof window === 'undefined') return { packages: [], upgrades: [] };
+  try {
+    const raw = localStorage.getItem(SURPRISE_CONFIG_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.packages)) {
+        return {
+          packages: parsed.packages,
+          upgrades: Array.isArray(parsed.upgrades) ? parsed.upgrades : []
+        };
+      }
+    }
+  } catch {}
+  return { packages: [], upgrades: [] };
+}
 
 const ICON_MAP: Record<string, any> = {
   Music: Music,
@@ -46,14 +66,15 @@ export default function SurpriseServices() {
   const formRef = useRef<HTMLDivElement>(null);
   const builderRef = useRef<HTMLDivElement>(null);
 
-  // Dynamic Data States
-  const [packages, setPackages] = useState<any[]>([]);
-  const [upgrades, setUpgrades] = useState<any[]>([]);
-  const [selectedPackage, setSelectedPackage] = useState<any>(null);
+  // Dynamic Data States with localStorage caching
+  const cachedConfig = useMemo(() => getInitialCachedSurpriseConfig(), []);
+  const [packages, setPackages] = useState<any[]>(cachedConfig.packages);
+  const [upgrades, setUpgrades] = useState<any[]>(cachedConfig.upgrades);
+  const [selectedPackage, setSelectedPackage] = useState<any>(cachedConfig.packages[0] || null);
 
   // Requirement 4: NO upgrades selected by default!
   const [selectedAddons, setSelectedAddons] = useState<number[]>([]);
-  const [loadingData, setLoadingData] = useState(true);
+  const [loadingData, setLoadingData] = useState(cachedConfig.packages.length === 0);
 
   // Requirement 7: Pincode state and validation
   const [pincode, setPincode] = useState('');
@@ -63,7 +84,7 @@ export default function SurpriseServices() {
     name: user?.name || '',
     email: user?.email || '',
     contactNo: user?.phone || '',
-    eventType: searchParams.get('eventType') || 'Proposal Planning & Surprise',
+    eventType: searchParams.get('eventType') || cachedConfig.packages[0]?.title || '',
     serviceName: '',
     address: '',
     city: 'Bengaluru',
@@ -74,27 +95,45 @@ export default function SurpriseServices() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    fetchSurpriseData();
-  }, []);
-
-  const fetchSurpriseData = async () => {
+  const fetchSurpriseData = useCallback(async () => {
     try {
-      setLoadingData(true);
+      if (packages.length === 0) {
+        setLoadingData(true);
+      }
       const res = await surpriseService.getData();
       if (res && res.success) {
-        setPackages(res.experiences || []);
-        if (res.experiences && res.experiences.length > 0) {
-          setSelectedPackage(res.experiences[0]);
+        const exps = Array.isArray(res.experiences) ? res.experiences : [];
+        const upgs = Array.isArray(res.upgrades) ? res.upgrades : [];
+        setPackages(exps);
+        if (exps.length > 0) {
+          setSelectedPackage((prev: any) => prev || exps[0]);
+          setFormData((prev) => ({
+            ...prev,
+            eventType: prev.eventType || exps[0].title
+          }));
         }
-        setUpgrades(res.upgrades || []);
+        setUpgrades(upgs);
+        if (exps.length > 0) {
+          try {
+            localStorage.setItem(SURPRISE_CONFIG_CACHE_KEY, JSON.stringify({ packages: exps, upgrades: upgs }));
+          } catch {}
+        }
       }
     } catch (e) {
       console.error("Failed to load surprise configuration:", e);
     } finally {
       setLoadingData(false);
     }
-  };
+  }, [packages.length]);
+
+  useEffect(() => {
+    fetchSurpriseData();
+  }, [fetchSurpriseData]);
+
+  // Automatically refresh when internet connection is restored or Retry is clicked
+  useOnNetworkRestored(() => {
+    fetchSurpriseData();
+  });
 
   useEffect(() => {
     if (user) {
@@ -291,7 +330,7 @@ export default function SurpriseServices() {
         name: user?.name || '',
         email: user?.email || '',
         contactNo: user?.phone || '',
-        eventType: 'Proposal Planning & Surprise',
+        eventType: packages[0]?.title || '',
         serviceName: '',
         address: '',
         city: 'Bengaluru',
@@ -746,7 +785,7 @@ export default function SurpriseServices() {
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-baseline gap-2">
                       <span className="text-xs font-semibold text-emerald-200/70">Base Package:</span>
-                      <span className="text-sm font-bold text-white font-serif">{formData.eventType || (selectedPackage ? selectedPackage.title : 'Proposal Planning & Surprise')}</span>
+                      <span className="text-sm font-bold text-white font-serif">{formData.eventType || (selectedPackage ? selectedPackage.title : 'Bespoke Experience')}</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-emerald-200/70">Additional Requirements:</span>
@@ -837,7 +876,7 @@ export default function SurpriseServices() {
                           </option>
                         ))
                       ) : (
-                        <option className="bg-gray-900 text-white">Proposal Planning & Surprise</option>
+                        <option className="bg-gray-900 text-white" value="">Select Experience...</option>
                       )}
                     </select>
                   </div>

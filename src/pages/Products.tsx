@@ -1,5 +1,5 @@
 import { formatINR } from "@/lib/currency";
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
   Star,
@@ -23,7 +23,8 @@ import {
   Flame,
   X,
   Clock,
-  Check
+  Check,
+  RefreshCw
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,6 +32,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { useOnNetworkRestored } from '@/contexts/NetworkContext';
 import { getProducts } from '@/db/api';
 import { customisationService, surpriseService } from '@/services/api';
 import ExperienceImageCarousel from '@/components/common/ExperienceImageCarousel';
@@ -46,6 +48,7 @@ import { WishlistButton } from '@/components/common/WishlistButton';
 import SEO from '@/components/common/SEO';
 
 const DB_PRODUCTS_CACHE_KEY = 'omg_db_products_cache_v2';
+const BESPOKE_EXPERIENCES_CACHE_KEY = 'omg_bespoke_experiences_cache_v1';
 
 function isRealProduct(p: any): boolean {
   if (!p || typeof p !== 'object') return false;
@@ -77,6 +80,20 @@ function getInitialCachedProducts(category: string): any[] {
   return [];
 }
 
+function getInitialCachedExperiences(): any[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(BESPOKE_EXPERIENCES_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.filter((exp: any) => exp && (exp.is_active === undefined || exp.is_active === 1 || exp.is_active === '1' || exp.is_active === true));
+      }
+    }
+  } catch {}
+  return [];
+}
+
 const categories = [
   { name: 'All Collections', slug: 'all' },
   { name: "Oh My Bloom's", slug: 'flower-arrangements' },
@@ -84,75 +101,6 @@ const categories = [
   { name: "Oh My Signature's", slug: 'signature-collection' },
   { name: "Oh My Moment's", slug: 'occasions' },
   { name: "Oh My Customisation's", slug: 'custom-orders' },
-];
-
-const MOMENT_SERVICES_DATA = [
-  {
-    id: 'proposal',
-    title: 'Proposal Planning & Surprise',
-    subtitle: 'Romantic Milestone & Secret "YES!" Moments',
-    tag: 'MOST CELEBRATED',
-    icon: Heart,
-    image: '/images/moments/moment_proposal.jpg',
-    desc: 'Intimate candlelit walkways, grand floral arches, "MARRY ME" illumination, and secret on-site orchestration for that breathtaking, cinematic "YES" moment.',
-    highlights: ['50+ Pure Wax Pillar Candles', 'Bespoke Fresh Rose Archway', 'Secret Coordinator & Timing Cue', 'Complimentary Champagne Setup'],
-    itinerary: '1. Secret Itinerary Design → 2. Hidden Venue Transformation → 3. The Grand Reveal & Emotion'
-  },
-  {
-    id: 'midnight',
-    title: 'Midnight Surprises',
-    subtitle: 'Doorstep Magic at the Stroke of 00:00',
-    tag: 'POPULAR CHOICE',
-    icon: Moon,
-    image: '/images/moments/moment_midnight.jpg',
-    desc: 'Coordinated doorstep delivery at precisely 00:00 midnight with live acoustic guitarist serenade, balloon ceiling transformations, fresh blooms, and luxury gourmet treats.',
-    highlights: ['Guaranteed 00:00 Sharp Delivery', 'Live Acoustic Guitarist/Singer', 'Helium Balloon Ceiling Bouquet', 'Luxury Cake & Bloom Pairing'],
-    itinerary: '1. Secret Delivery Route → 2. Midnight Doorbell & Live Serenade → 3. Midnight Unwrapping'
-  },
-  {
-    id: 'event-styling',
-    title: 'Event Styling & Decor',
-    subtitle: 'Bespoke Floral & Venue Architecture',
-    tag: 'SIGNATURE CRAFT',
-    icon: Sparkles,
-    image: '/images/moments/moment_event.jpg',
-    desc: 'Complete high-fashion floral and decor transformation for private dinner parties, luxury anniversaries, intimate terrace gatherings, and milestone galas.',
-    highlights: ['Full Room Floral Canopy', 'Architectural Table Centrepieces', 'Mood Lighting & Warm Ambience', 'Custom Color Palette Styling'],
-    itinerary: '1. Venue Inspection & Moodboard → 2. Floral Production → 3. On-Site Complete Styling'
-  },
-  {
-    id: 'moments-captured',
-    title: 'Moments Captured (4K Cinema)',
-    subtitle: 'Discreet Photography & Cinematic Film',
-    tag: 'KEEPSAKE MEMORY',
-    icon: Camera,
-    image: 'https://images.unsplash.com/photo-1537633552985-df8429e8048b?w=800&q=80',
-    desc: 'High-end discreet cinematography and editorial photography to capture the genuine shock, tears of joy, and intimate candid reactions forever.',
-    highlights: ['Professional 4K Cinematographer', 'Discreet Candid Photography', 'Color-Graded Cinematic Reel', 'High-Res Digital Album in 48h'],
-    itinerary: '1. Hidden Camera Positioning → 2. Multi-Angle Surprise Capture → 3. Edited 4K Teaser & Photos'
-  },
-  {
-    id: 'live-musicians',
-    title: 'Live Musicians & Serenades',
-    subtitle: 'Strings, Saxophone & Acoustic Vocals',
-    tag: 'EMOTIONAL TOUCH',
-    icon: Music,
-    image: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&q=80',
-    desc: 'Talented cellists, saxophonists, violin duos, or acoustic vocalists performing your loved one\'s favorite love ballad as they walk into the surprise.',
-    highlights: ['Handpicked Master Musicians', 'Custom Song Repertoire', 'Wireless Sound Equipment', 'Seamless Hidden Entry'],
-    itinerary: '1. Song Selection → 2. Soundcheck & Rehearsal → 3. Live Surprise Performance'
-  },
-  {
-    id: 'bespoke-gifting',
-    title: 'Bespoke Gifting Atelier',
-    subtitle: 'Customized Keepsakes & Luxury Hampers',
-    tag: 'ULTRA LUXURY',
-    icon: Gift,
-    image: 'https://images.unsplash.com/photo-1549465220-1a8b9238cd48?w=800&q=80',
-    desc: 'Handmade velvet keepsakes, engraved crystal flutes, artisan European chocolates, and rare botanical blooms curated exclusively for your milestone.',
-    highlights: ['Custom Engraving & Leather Tags', 'Handmade Velvet Presentation Box', 'Artisan Gourmet Pairings', 'Personalized Calligraphy Letter'],
-    itinerary: '1. Taste & Preference Curation → 2. Artisan Packaging → 3. White-Glove Hand Delivery'
-  }
 ];
 
 export default function Products() {
@@ -166,29 +114,75 @@ export default function Products() {
   const [products, setProducts] = useState<any[]>(initialCached);
   const [loading, setLoading] = useState(initialCached.length === 0);
   const [activeExperienceModal, setActiveExperienceModal] = useState<any | null>(null);
-  const [dynamicExperiences, setDynamicExperiences] = useState<any[]>([]);
-  const [loadingExperiences, setLoadingExperiences] = useState(false);
+
+  const initialCachedExp = useMemo(() => getInitialCachedExperiences(), []);
+  const [dynamicExperiences, setDynamicExperiences] = useState<any[]>(initialCachedExp);
+  const [loadingExperiences, setLoadingExperiences] = useState(initialCachedExp.length === 0);
+  const [experiencesError, setExperiencesError] = useState(false);
+
+  const loadBespokeExperiences = useCallback(async () => {
+    try {
+      if (dynamicExperiences.length === 0) {
+        setLoadingExperiences(true);
+      }
+      setExperiencesError(false);
+      const res = await surpriseService.getData();
+      if (res && res.success && Array.isArray(res.experiences)) {
+        const activeOnly = res.experiences.filter(
+          (exp: any) => exp && (exp.is_active === undefined || exp.is_active === 1 || exp.is_active === '1' || exp.is_active === true)
+        );
+        setDynamicExperiences(activeOnly);
+        if (activeOnly.length > 0) {
+          try {
+            localStorage.setItem(BESPOKE_EXPERIENCES_CACHE_KEY, JSON.stringify(activeOnly));
+          } catch {}
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load dynamic experiences:', err);
+      if (dynamicExperiences.length === 0) {
+        setExperiencesError(true);
+      }
+    } finally {
+      setLoadingExperiences(false);
+    }
+  }, [dynamicExperiences.length]);
+
+  const loadProducts = useCallback(async () => {
+    try {
+      if (products.length === 0) {
+        setLoading(true);
+      }
+      const data = await getProducts(currentCategory);
+      if (Array.isArray(data)) {
+        const valid = data.filter(isRealProduct);
+        setProducts(valid);
+        if (currentCategory === 'all' && valid.length > 0) {
+          try {
+            localStorage.setItem(DB_PRODUCTS_CACHE_KEY, JSON.stringify(valid));
+          } catch {}
+        }
+      }
+    } catch (error) {
+      console.error('Error loading products:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [currentCategory, products.length]);
 
   useEffect(() => {
-    let isMounted = true;
-    async function loadBespokeExperiences() {
-      try {
-        setLoadingExperiences(true);
-        const res = await surpriseService.getData();
-        if (isMounted && res && res.success && Array.isArray(res.experiences) && res.experiences.length > 0) {
-          setDynamicExperiences(res.experiences);
-        }
-      } catch (err) {
-        console.error('Failed to load dynamic experiences:', err);
-      } finally {
-        if (isMounted) setLoadingExperiences(false);
-      }
-    }
     loadBespokeExperiences();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  }, [loadBespokeExperiences]);
+
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
+
+  // Automatically re-fetch data when internet is restored or retry is triggered
+  useOnNetworkRestored(() => {
+    loadBespokeExperiences();
+    loadProducts();
+  });
 
   const momentDisplayList = useMemo(() => {
     let list: any[] = [];
@@ -232,12 +226,6 @@ export default function Products() {
           itinerary: '1. Private Specialist Consultation → 2. Custom Floral & Decor Production → 3. On-Site Secret Execution'
         };
       });
-    } else {
-      list = MOMENT_SERVICES_DATA.map(s => ({
-        ...s,
-        images: [s.image || '/images/moments/moment_event.jpg'],
-        highlights: s.highlights || []
-      }));
     }
 
     if (searchQuery.trim()) {
@@ -251,31 +239,6 @@ export default function Products() {
 
     return list;
   }, [dynamicExperiences, searchQuery]);
-
-  useEffect(() => {
-    async function loadProducts() {
-      try {
-        if (products.length === 0) {
-          setLoading(true);
-        }
-        const data = await getProducts(currentCategory);
-        if (Array.isArray(data)) {
-          const valid = data.filter(isRealProduct);
-          setProducts(valid);
-          if (currentCategory === 'all' && valid.length > 0) {
-            try {
-              localStorage.setItem(DB_PRODUCTS_CACHE_KEY, JSON.stringify(valid));
-            } catch {}
-          }
-        }
-      } catch (error) {
-        console.error('Error loading products:', error);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadProducts();
-  }, [currentCategory]);
 
   const [custForm, setCustForm] = useState({
     name: user?.name || '',
@@ -558,81 +521,114 @@ export default function Products() {
           </div>
 
           {/* Viewable Luxury Experience Cards from Bespoke Experiences */}
-          <div className="container grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
-            {momentDisplayList.map((service: any) => {
-              const ServiceIcon = service.icon || Sparkles;
-              return (
-                <div
-                  key={service.id}
-                  onClick={() => setActiveExperienceModal(service)}
-                  className="group relative bg-white dark:bg-card rounded-3xl overflow-hidden border border-border/80 luxury-shadow hover-lift cursor-pointer flex flex-col transition-all duration-500 hover:border-secondary/60 hover:shadow-2xl"
-                >
-                  {/* Photo Header with 10s Auto-rolling Carousel & Next/Prev Controls */}
-                  <ExperienceImageCarousel
-                    images={service.images || [service.image]}
-                    alt={service.title}
-                    className="relative aspect-[16/10] overflow-hidden bg-muted/20"
-                    imgClassName="transition-transform duration-700 group-hover:scale-105"
-                    intervalMs={10000}
+          {loadingExperiences && momentDisplayList.length === 0 ? (
+            <div className="container grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="rounded-3xl border border-border/80 bg-white dark:bg-card p-5 space-y-4 animate-pulse">
+                  <div className="aspect-[16/10] bg-muted/60 rounded-2xl w-full" />
+                  <div className="h-5 bg-muted/60 rounded-md w-3/4" />
+                  <div className="h-4 bg-muted/40 rounded-md w-full" />
+                  <div className="h-4 bg-muted/30 rounded-md w-1/2" />
+                </div>
+              ))}
+            </div>
+          ) : momentDisplayList.length > 0 ? (
+            <div className="container grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
+              {momentDisplayList.map((service: any) => {
+                const ServiceIcon = service.icon || Sparkles;
+                return (
+                  <div
+                    key={service.id}
+                    onClick={() => setActiveExperienceModal(service)}
+                    className="group relative bg-white dark:bg-card rounded-3xl overflow-hidden border border-border/80 luxury-shadow hover-lift cursor-pointer flex flex-col transition-all duration-500 hover:border-secondary/60 hover:shadow-2xl"
                   >
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent pointer-events-none" />
-                    
-                    {/* Tag badge */}
-                    <div className="absolute top-3.5 left-3.5 z-10 pointer-events-none">
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white text-[10px] uppercase font-bold tracking-widest">
-                        <ServiceIcon className="h-3 w-3 text-secondary" />
-                        {service.tag}
-                      </span>
-                    </div>
+                    {/* Photo Header with 10s Auto-rolling Carousel & Next/Prev Controls */}
+                    <ExperienceImageCarousel
+                      images={service.images || [service.image]}
+                      alt={service.title}
+                      className="relative aspect-[16/10] overflow-hidden bg-muted/20"
+                      imgClassName="transition-transform duration-700 group-hover:scale-105"
+                      intervalMs={10000}
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent pointer-events-none" />
+                      
+                      {/* Tag badge */}
+                      <div className="absolute top-3.5 left-3.5 z-10 pointer-events-none">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white text-[10px] uppercase font-bold tracking-widest">
+                          <ServiceIcon className="h-3 w-3 text-secondary" />
+                          {service.tag}
+                        </span>
+                      </div>
 
-                    {/* Bespoke Tag */}
-                    <div className="absolute top-3.5 right-3.5 z-10 pointer-events-none">
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-secondary/40 text-secondary text-[10px] uppercase font-bold tracking-wider">
-                        Bespoke Experience
-                      </span>
-                    </div>
+                      {/* Bespoke Tag */}
+                      <div className="absolute top-3.5 right-3.5 z-10 pointer-events-none">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-secondary/40 text-secondary text-[10px] uppercase font-bold tracking-wider">
+                          Bespoke Experience
+                        </span>
+                      </div>
 
-                    {/* Title inside photo overlay */}
-                    <div className="absolute bottom-3 left-4 right-4 text-white pointer-events-none z-10">
-                      <h3 className="text-xl font-bold font-serif leading-snug group-hover:text-secondary transition-colors">
-                        {service.title}
-                      </h3>
-                      <p className="text-xs text-white/80 line-clamp-1 mt-0.5 font-light">
-                        {service.subtitle}
+                      {/* Title inside photo overlay */}
+                      <div className="absolute bottom-3 left-4 right-4 text-white pointer-events-none z-10">
+                        <h3 className="text-xl font-bold font-serif leading-snug group-hover:text-secondary transition-colors">
+                          {service.title}
+                        </h3>
+                        <p className="text-xs text-white/80 line-clamp-1 mt-0.5 font-light">
+                          {service.subtitle}
+                        </p>
+                      </div>
+                    </ExperienceImageCarousel>
+
+                    {/* Body Details */}
+                    <div className="p-6 flex flex-col flex-1 justify-between gap-4">
+                      <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
+                        {service.desc}
                       </p>
-                    </div>
-                  </ExperienceImageCarousel>
 
-                  {/* Body Details */}
-                  <div className="p-6 flex flex-col flex-1 justify-between gap-4">
-                    <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
-                      {service.desc}
-                    </p>
+                      {/* Inclusions pill tags */}
+                      <div className="space-y-1.5 pt-2 border-t border-border/60">
+                        <p className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">Signature Inclusions:</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(service.highlights || []).slice(0, 2).map((h: string, i: number) => (
+                            <span key={i} className="text-[11px] font-medium bg-muted/50 text-foreground px-2.5 py-1 rounded-md border border-border/50">
+                              ✦ {h}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
 
-                    {/* Inclusions pill tags */}
-                    <div className="space-y-1.5 pt-2 border-t border-border/60">
-                      <p className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">Signature Inclusions:</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(service.highlights || []).slice(0, 2).map((h: string, i: number) => (
-                          <span key={i} className="text-[11px] font-medium bg-muted/50 text-foreground px-2.5 py-1 rounded-md border border-border/50">
-                            ✦ {h}
-                          </span>
-                        ))}
+                      {/* Interactive "View Experience" Action */}
+                      <div className="pt-3 border-t border-border/50 flex items-center justify-between text-xs font-bold text-secondary group-hover:text-primary transition-colors">
+                        <span className="flex items-center gap-1.5">
+                          <Eye className="h-4 w-4" /> View Experience Details
+                        </span>
+                        <ArrowRight className="h-4 w-4 transform group-hover:translate-x-1.5 transition-transform" />
                       </div>
                     </div>
-
-                    {/* Interactive "View Experience" Action */}
-                    <div className="pt-3 border-t border-border/50 flex items-center justify-between text-xs font-bold text-secondary group-hover:text-primary transition-colors">
-                      <span className="flex items-center gap-1.5">
-                        <Eye className="h-4 w-4" /> View Experience Details
-                      </span>
-                      <ArrowRight className="h-4 w-4 transform group-hover:translate-x-1.5 transition-transform" />
-                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            /* Empty or Connection Issue State */
+            <div className="container py-12 text-center max-w-md mx-auto">
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-secondary/10 border border-secondary/30 flex items-center justify-center text-secondary mb-4">
+                <RefreshCw className="w-7 h-7" />
+              </div>
+              <h3 className="font-serif text-2xl font-bold text-primary">Experiences Currently Unavailable</h3>
+              <p className="text-sm text-muted-foreground mt-2 mb-6 leading-relaxed">
+                {experiencesError
+                  ? 'We could not reach the server to load experiences. Please check your connection and tap retry.'
+                  : 'No bespoke experiences currently match your search.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => loadBespokeExperiences()}
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-secondary text-black font-bold text-sm hover:opacity-90 transition-all shadow-md active:scale-95"
+              >
+                <RefreshCw className="w-4 h-4" /> Reload Experiences
+              </button>
+            </div>
+          )}
 
           {/* ONE Grand, Unified "Book The Service" Master Call-to-Action Section */}
           <div className="container mt-16">
