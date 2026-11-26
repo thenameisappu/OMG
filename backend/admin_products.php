@@ -628,8 +628,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 throw new Exception("Product ID is required for deletion.");
             }
 
-            // Fetch info
-            $check = $db->prepare("SELECT name, image, hover_image, images FROM products WHERE id = :id");
+            // Fetch info including category
+            $check = $db->prepare("SELECT name, category, image, hover_image, images FROM products WHERE id = :id");
             $check->execute([':id' => $id]);
             $prod = $check->fetch(PDO::FETCH_ASSOC);
 
@@ -637,20 +637,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 throw new Exception("Product not found.");
             }
 
+            $isProxy = in_array($prod['category'] ?? '', ['surprise_experience', 'subscription'], true);
+            $forceDelete = !empty($_POST['force_delete']);
+
             // Check if referenced in customer orders
             $checkOrders = $db->prepare("SELECT COUNT(*) FROM order_items WHERE product_id = :id");
             $checkOrders->execute([':id' => $id]);
             $refs = (int) $checkOrders->fetchColumn();
 
-            if ($refs > 0) {
+            if ($refs > 0 && !$forceDelete && !$isProxy) {
                 // Soft delete to protect historical order records
                 $stmt = $db->prepare("UPDATE products SET is_active = 0 WHERE id = :id");
                 $stmt->execute([':id' => $id]);
-                $_SESSION['warning_message'] = "Product '" . htmlspecialchars($prod['name']) . "' is linked to existing customer orders. It has been set to Inactive (soft-deleted) to protect historical data.";
+                $_SESSION['warning_message'] = "Product '" . htmlspecialchars($prod['name']) . "' is linked to existing customer orders. It has been set to Inactive (soft-deleted) to protect historical data. Check 'Permanently delete' in the confirmation prompt if you wish to remove it entirely.";
             } else {
-                // Permanent deletion
+                // Permanent deletion (disable FK checks if referenced or proxy)
+                if ($refs > 0) {
+                    $db->exec("SET FOREIGN_KEY_CHECKS=0");
+                }
+
                 $stmt = $db->prepare("DELETE FROM products WHERE id = :id");
                 $stmt->execute([':id' => $id]);
+
+                if ($refs > 0) {
+                    $db->exec("SET FOREIGN_KEY_CHECKS=1");
+                }
 
                 deleteLocalImage($prod['image']);
                 deleteLocalImage($prod['hover_image']);
@@ -703,8 +714,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 // --- FETCH PRODUCTS WITH SEARCH & FILTER ---
 $search = trim($_GET['search'] ?? '');
 $categoryFilter = trim($_GET['category'] ?? '');
+$statusFilter = trim($_GET['status'] ?? '');
 
-$queryStr = "SELECT * FROM products WHERE 1=1";
+// Exclude internal proxy records (subscriptions and surprise experiences are managed in their dedicated tabs)
+$queryStr = "SELECT * FROM products WHERE category NOT IN ('surprise_experience', 'subscription')";
 $params = [];
 
 if (!empty($search)) {
@@ -714,6 +727,11 @@ if (!empty($search)) {
 if (!empty($categoryFilter)) {
     $queryStr .= " AND category = :category";
     $params[':category'] = $categoryFilter;
+}
+if ($statusFilter === 'active') {
+    $queryStr .= " AND is_active = 1";
+} elseif ($statusFilter === 'inactive') {
+    $queryStr .= " AND is_active = 0";
 }
 $queryStr .= " ORDER BY created_at DESC";
 
@@ -798,9 +816,15 @@ require_once 'admin_header.php';
                     </option>
                 <?php endforeach; ?>
             </select>
+            <select name="status"
+                class="px-4 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 outline-none bg-white">
+                <option value="">All Statuses</option>
+                <option value="active" <?php echo $statusFilter === 'active' ? 'selected' : ''; ?>>Active Only</option>
+                <option value="inactive" <?php echo $statusFilter === 'inactive' ? 'selected' : ''; ?>>Inactive Only</option>
+            </select>
             <button type="submit"
                 class="py-2 px-4 bg-slate-900 text-white font-semibold rounded-xl text-sm hover:bg-slate-800 transition-colors">Filter</button>
-            <?php if (!empty($search) || !empty($categoryFilter)): ?>
+            <?php if (!empty($search) || !empty($categoryFilter) || !empty($statusFilter)): ?>
                 <a href="admin.php?tab=products"
                     class="py-2 px-3 text-slate-500 hover:text-slate-800 text-sm font-medium">Reset</a>
             <?php endif; ?>
@@ -1296,16 +1320,22 @@ require_once 'admin_header.php';
             </p>
             <p class="text-[11px] text-slate-400 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
                 ℹ️ If this product is linked to existing customer orders, it will be safely set to Inactive (soft-deleted)
-                to preserve order history.
+                to preserve order history unless permanently deleted.
             </p>
-            <form method="POST" class="flex items-center justify-center gap-3 pt-2">
+            <form method="POST" class="flex flex-col items-center justify-center gap-3 pt-2">
                 <input type="hidden" name="action" value="delete">
                 <input type="hidden" name="id" id="delete_product_id">
-                <button type="button" onclick="closeModal('deleteModal')"
-                    class="py-2.5 px-5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50">Cancel</button>
-                <button type="submit"
-                    class="py-2.5 px-5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-sm shadow-md transition-all">Yes,
-                    Delete</button>
+                <label class="flex items-center justify-center gap-2 text-xs text-rose-700 cursor-pointer select-none">
+                    <input type="checkbox" name="force_delete" id="force_delete_checkbox" value="1" class="rounded border-rose-300 text-rose-600 focus:ring-rose-500">
+                    <span>Permanently delete from database (even if linked to orders)</span>
+                </label>
+                <div class="flex items-center justify-center gap-3 w-full pt-1">
+                    <button type="button" onclick="closeModal('deleteModal')"
+                        class="py-2.5 px-5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50">Cancel</button>
+                    <button type="submit"
+                        class="py-2.5 px-5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-sm shadow-md transition-all">Yes,
+                        Delete</button>
+                </div>
             </form>
         </div>
     </div>
@@ -1491,6 +1521,8 @@ require_once 'admin_header.php';
         function openDeleteModal(productId, productName, sku) {
             document.getElementById('delete_product_id').value = productId;
             document.getElementById('delete_product_name').textContent = productName + (sku ? ` (SKU: ${sku})` : '');
+            const forceCheckbox = document.getElementById('force_delete_checkbox');
+            if (forceCheckbox) forceCheckbox.checked = false;
             openModal('deleteModal');
         }
 

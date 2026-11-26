@@ -602,7 +602,7 @@ function deleteProduct($db)
         $id = trim($data->id);
 
         // Fetch product information
-        $q = "SELECT image, hover_image, images FROM products WHERE id = :id";
+        $q = "SELECT image, hover_image, images, category FROM products WHERE id = :id";
         $stmt = $db->prepare($q);
         $stmt->bindParam(':id', $id);
         $stmt->execute();
@@ -621,7 +621,10 @@ function deleteProduct($db)
         $checkStmt->execute();
         $referencesCount = (int)$checkStmt->fetchColumn();
 
-        if ($referencesCount > 0) {
+        $forceDelete = !empty($data->force_delete);
+        $isProxy = in_array($product['category'] ?? '', ['surprise_experience', 'subscription'], true);
+
+        if ($referencesCount > 0 && !$forceDelete && !$isProxy) {
             // Soft delete instead of hard delete to preserve order history integrity
             $softDeleteQ = "UPDATE products SET is_active = 0 WHERE id = :id";
             $softStmt = $db->prepare($softDeleteQ);
@@ -635,16 +638,24 @@ function deleteProduct($db)
             ]);
         } else {
             // Permanent hard delete
+            if ($referencesCount > 0) {
+                $db->exec("SET FOREIGN_KEY_CHECKS=0");
+            }
+
             $deleteQ = "DELETE FROM products WHERE id = :id";
             $delStmt = $db->prepare($deleteQ);
             $delStmt->bindParam(':id', $id);
             $delStmt->execute();
 
+            if ($referencesCount > 0) {
+                $db->exec("SET FOREIGN_KEY_CHECKS=1");
+            }
+
             // Delete associated local images
             deleteLocalImage($product['image']);
             deleteLocalImage($product['hover_image']);
             
-            $additionalImages = !empty($product['images']) ? json_decode($product['images']) : [];
+            $additionalImages = !empty($product['images']) ? json_decode($product['images'], true) : [];
             foreach ($additionalImages as $img) {
                 deleteLocalImage($img);
             }

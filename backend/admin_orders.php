@@ -113,12 +113,12 @@ foreach ($orders as $o) {
 function getOrderItems($db, $orderId) {
     $query = "SELECT 
                 oi.id, 
-                p.name, 
+                COALESCE(p.name, 'Archived / Custom Item') AS name, 
                 p.image, 
                 oi.quantity, 
                 oi.unit_price 
               FROM order_items oi
-              JOIN products p ON oi.product_id = p.id
+              LEFT JOIN products p ON oi.product_id = p.id
               WHERE oi.order_id = :order_id";
 
     $stmt = $db->prepare($query);

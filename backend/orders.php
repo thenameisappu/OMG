@@ -1031,7 +1031,7 @@ function getUserOrders($db, $userId)
 
     // Fetch items for each order
     foreach ($orders as &$order) {
-        $itemQuery = "SELECT oi.*, p.name, p.image FROM order_items oi JOIN products p ON oi.product_id = p.id WHERE oi.order_id = :order_id";
+        $itemQuery = "SELECT oi.*, COALESCE(p.name, 'Archived / Custom Item') AS name, p.image FROM order_items oi LEFT JOIN products p ON oi.product_id = p.id WHERE oi.order_id = :order_id";
         $itemStmt = $db->prepare($itemQuery);
         $itemStmt->bindParam(":order_id", $order['id']);
         $itemStmt->execute();
@@ -1056,7 +1056,7 @@ function getOrderById($db, $userId, $orderId)
     $order = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($order) {
-        $itemQuery = "SELECT oi.*, p.name, p.image FROM order_items oi JOIN products p ON oi.product_id = p.id WHERE oi.order_id = :order_id";
+        $itemQuery = "SELECT oi.*, COALESCE(p.name, 'Archived / Custom Item') AS name, p.image FROM order_items oi LEFT JOIN products p ON oi.product_id = p.id WHERE oi.order_id = :order_id";
         $itemStmt = $db->prepare($itemQuery);
         $itemStmt->bindParam(":order_id", $orderId);
         $itemStmt->execute();
