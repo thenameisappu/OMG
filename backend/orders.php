@@ -149,7 +149,7 @@ function restoreOrderStock($db, $orderId, $force = false)
 }
 
 /**
- * Dispatches confirmed order WhatsApp notification to Admin (Only on Paid Orders)
+ * Dispatches confirmed order WhatsApp notification to multiple Admin numbers (Only on Paid Orders)
  */
 function sendOrderWhatsAppNotification($db, $orderId)
 {
@@ -159,31 +159,121 @@ function sendOrderWhatsAppNotification($db, $orderId)
         $order = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$order) return false;
 
-        $admin_whatsapp = "917353363881";
-        $apikey = getenv('CALLMEBOT_APIKEY') ?: ($_ENV['CALLMEBOT_APIKEY'] ?? ($_SERVER['CALLMEBOT_APIKEY'] ?? ''));
-        if (empty($apikey)) return false;
+        // Fetch order items with product details
+        $itemStmt = $db->prepare(
+            "SELECT oi.quantity, oi.unit_price, p.name 
+             FROM order_items oi 
+             LEFT JOIN products p ON oi.product_id = p.id 
+             WHERE oi.order_id = :id"
+        );
+        $itemStmt->execute([':id' => $orderId]);
+        $items = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $itemsText = "";
+        if (!empty($items)) {
+            $itemsText = "\n📦 *Items Ordered:*\n";
+            foreach ($items as $it) {
+                $pName = !empty($it['name']) ? $it['name'] : 'Bespoke Item';
+                $qty = (int)($it['quantity'] ?? 1);
+                $unit = number_format((float)($it['unit_price'] ?? 0), 2);
+                $itemsText .= "• {$pName} (Qty: {$qty} @ ₹{$unit})\n";
+            }
+        }
 
         $msg_name    = $order['customer_name'] ?? 'Client';
         $msg_phone   = $order['customer_phone'] ?? 'N/A';
+        $msg_email   = $order['customer_email'] ?? 'N/A';
         $msg_address = $order['delivery_address'] ?? 'N/A';
+        $msg_city    = $order['city'] ?? 'Bengaluru';
         $msg_total   = number_format((float)$order['total_amount'], 2);
         $msg_date    = $order['delivery_date'] ?? 'N/A';
         $msg_time    = $order['delivery_time'] ?? 'N/A';
+        $msg_tx      = $order['transaction_id'] ?? ($order['cf_order_id'] ?? 'Cashfree Paid');
         $msg_created = $order['created_at'] ?? date('Y-m-d H:i:s');
 
-        $message = "🎉 *Confirmed Paid Order*\n\n" .
+        $message = "🎉 *Confirmed Paid Order - OH MY GUDNESS*\n\n" .
             "📋 *Order ID:* #" . substr($orderId, 0, 8) . "\n" .
-            "Customer: $msg_name\n" .
-            "Phone: $msg_phone\n" .
-            "Total Amount: ₹$msg_total\n" .
-            "Delivery Date: $msg_date ($msg_time)\n" .
-            "Address: $msg_address\n\n" .
-            "Payment Status: PAID via Cashfree\n" .
-            "Order Time: $msg_created";
+            "👤 *Customer:* $msg_name\n" .
+            "📞 *Phone:* $msg_phone\n" .
+            "✉️ *Email:* $msg_email\n" .
+            "💰 *Total Paid:* ₹$msg_total\n" .
+            $itemsText . "\n" .
+            "🚚 *Delivery Date:* $msg_date\n" .
+            "⏰ *Time Slot:* $msg_time\n" .
+            "📍 *Delivery Address:* $msg_address, $msg_city\n\n" .
+            "💳 *Payment:* PAID via Cashfree (Ref: $msg_tx)\n" .
+            "🕒 *Order Time:* $msg_created";
 
         $encoded_message = urlencode($message);
-        $url = "https://api.callmebot.com/whatsapp.php?phone=$admin_whatsapp&text=$encoded_message&apikey=$apikey";
-        @file_get_contents($url);
+
+        // 1. Resolve Admin WhatsApp Recipients for CallMeBot
+        // Format A: CALLMEBOT_NUMBERS="917353363881:apikey1,918147736396:apikey2"
+        // Format B: Fallback to single CALLMEBOT_APIKEY and single 917353363881
+        $callmebotConfig = omgGetEnv('CALLMEBOT_NUMBERS');
+        $singleKey = omgGetEnv('CALLMEBOT_APIKEY');
+        $defaultPhone = omgGetEnv('WHATSAPP_ADMIN_NUMBER', '917353363881');
+
+        $recipients = [];
+
+        if (!empty($callmebotConfig)) {
+            // Comma-separated pairs: phone:apikey
+            $pairs = explode(',', $callmebotConfig);
+            foreach ($pairs as $p) {
+                $parts = explode(':', trim($p));
+                if (count($parts) === 2 && !empty($parts[0]) && !empty($parts[1])) {
+                    $cleanPhone = preg_replace('/[^0-9]/', '', $parts[0]);
+                    $recipients[] = ['phone' => $cleanPhone, 'key' => trim($parts[1])];
+                }
+            }
+        } elseif (!empty($singleKey)) {
+            $cleanPhone = preg_replace('/[^0-9]/', '', $defaultPhone);
+            $recipients[] = ['phone' => $cleanPhone, 'key' => trim($singleKey)];
+        }
+
+        // Dispatch via CallMeBot socket/stream with 5s timeout
+        $ctx = stream_context_create([
+            'http' => [
+                'timeout' => 5,
+                'ignore_errors' => true
+            ]
+        ]);
+
+        foreach ($recipients as $target) {
+            $phone = $target['phone'];
+            $key = $target['key'];
+            $url = "https://api.callmebot.com/whatsapp.php?phone={$phone}&text={$encoded_message}&apikey={$key}";
+            @file_get_contents($url, false, $ctx);
+        }
+
+        // 2. Support for Generic WhatsApp Gateway / UltraMsg / Whapi / Green API (if configured)
+        $customGatewayUrl = omgGetEnv('WHATSAPP_GATEWAY_URL'); // e.g. https://api.ultramsg.com/INSTANCE/messages/chat
+        $gatewayToken = omgGetEnv('WHATSAPP_GATEWAY_TOKEN');
+        $adminPhones = omgGetEnv('WHATSAPP_ADMIN_PHONES'); // Comma-separated: 917353363881,918147736396
+
+        if (!empty($customGatewayUrl) && !empty($gatewayToken) && !empty($adminPhones)) {
+            $phoneList = explode(',', $adminPhones);
+            foreach ($phoneList as $admPhone) {
+                $cleanAdm = preg_replace('/[^0-9]/', '', $admPhone);
+                if (empty($cleanAdm)) continue;
+
+                $postData = http_build_query([
+                    'token' => $gatewayToken,
+                    'to' => $cleanAdm,
+                    'body' => $message
+                ]);
+
+                $opts = [
+                    'http' => [
+                        'method'  => 'POST',
+                        'header'  => "Content-Type: application/x-www-form-urlencoded\r\n",
+                        'content' => $postData,
+                        'timeout' => 5
+                    ]
+                ];
+                @file_get_contents($customGatewayUrl, false, stream_context_create($opts));
+            }
+        }
+
         return true;
     } catch (Exception $e) {
         error_log("WhatsApp alert error: " . $e->getMessage());
