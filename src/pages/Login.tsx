@@ -33,6 +33,7 @@ export default function Login() {
     email: '',
     password: '',
     confirmPassword: '',
+    website: '', // Bot honeypot field
   });
 
   // OTP Verification In-Place Step State
@@ -86,7 +87,7 @@ export default function Login() {
 
     setLoading(true);
     try {
-      const response = await signUp(signupData.email, signupData.password, signupData.name);
+      const response = await signUp(signupData.email, signupData.password, signupData.name, signupData.website);
       if (response?.dev_otp) setOtpCode(response.dev_otp);
       setOtpStep(true);
       setCooldown(60);
@@ -321,6 +322,18 @@ export default function Login() {
                   </form>
                 ) : (
                   <form onSubmit={handleSignup} className="space-y-4">
+                    {/* Bot Honeypot: invisible to human users */}
+                    <div className="hidden" aria-hidden="true" style={{ display: 'none' }}>
+                      <input
+                        type="text"
+                        name="website"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        value={signupData.website}
+                        onChange={(e) => setSignupData({ ...signupData, website: e.target.value })}
+                      />
+                    </div>
+
                     <div className="space-y-1">
                       <Label htmlFor="signup-name" className="text-xs font-bold uppercase tracking-wider text-primary">Full Name</Label>
                       <div className="relative">

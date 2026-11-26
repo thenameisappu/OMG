@@ -138,8 +138,8 @@ export const authService = {
         }
         return response.data;
     },
-    register: async (email: string, password: string, name?: string): Promise<any> => {
-        const response = await api.post('/auth.php?action=register', { email, password, name });
+    register: async (email: string, password: string, name?: string, website?: string): Promise<any> => {
+        const response = await api.post('/auth.php?action=register', { email, password, name, website });
         return response.data;
     },
     logout: (): void => {
@@ -165,8 +165,8 @@ export const authService = {
         const response = await api.post('/auth.php?action=resend_otp', { email });
         return response.data;
     },
-    forgotPassword: async (email: string): Promise<any> => {
-        const response = await api.post('/auth.php?action=forgot_password', { email });
+    forgotPassword: async (email: string, website?: string): Promise<any> => {
+        const response = await api.post('/auth.php?action=forgot_password', { email, website });
         return response.data;
     },
     verifyResetOtp: async (email: string, otp: string): Promise<any> => {

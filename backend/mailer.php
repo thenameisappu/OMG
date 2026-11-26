@@ -6,12 +6,13 @@ function getSmtpConfig()
 {
     return [
         'host' => omgGetEnv('SMTP_HOST'),
-        'port' => (int) (omgGetEnv('SMTP_PORT', '465')),
+        'port' => (int) (omgGetEnv('SMTP_PORT', '587')),
         'user' => omgGetEnv('SMTP_USER'),
         'pass' => omgGetEnv('SMTP_PASS'),
-        'from' => omgGetEnv('SMTP_FROM', 'info@ohmygudness.in'),
+        'from' => omgGetEnv('SMTP_FROM', 'no-reply@ohmygudness.in'),
+        'reply_to' => omgGetEnv('SMTP_REPLY_TO', 'info@ohmygudness.in'),
         'from_name' => omgGetEnv('SMTP_FROM_NAME', 'OH MY GUDNESS'),
-        'secure' => strtolower(omgGetEnv('SMTP_SECURE', 'ssl'))
+        'secure' => strtolower(omgGetEnv('SMTP_SECURE', 'tls'))
     ];
 }
 
@@ -36,14 +37,20 @@ function sendEmail($to, $subject, $htmlBody)
 
     // 2. Fallback to native PHP mail() function
     $fromHeader = !empty($config['from_name'])
-        ? '="UTF-8"B?' . base64_encode($config['from_name']) . '?= <' . $config['from'] . '>'
+        ? '=?UTF-8?B?' . base64_encode($config['from_name']) . '?= <' . $config['from'] . '>'
         : $config['from'];
+    $replyTo = !empty($config['reply_to']) ? $config['reply_to'] : $config['from'];
+    $domain = isset($_SERVER['HTTP_HOST']) ? preg_replace('/^www\./', '', $_SERVER['HTTP_HOST']) : 'ohmygudness.in';
+    $msgId = '<' . md5(uniqid((string)microtime(true), true)) . '@' . $domain . '>';
 
     $headers = "MIME-Version: 1.0\r\n";
     $headers .= "Content-Type: text/html; charset=UTF-8\r\n";
     $headers .= "From: {$fromHeader}\r\n";
-    $headers .= "Reply-To: {$config['from']}\r\n";
-    $headers .= "X-Mailer: PHP/" . phpversion() . "\r\n";
+    $headers .= "Reply-To: {$replyTo}\r\n";
+    $headers .= "Message-ID: {$msgId}\r\n";
+    $headers .= "Auto-Submitted: auto-generated\r\n";
+    $headers .= "X-Auto-Response-Suppress: All\r\n";
+    $headers .= "X-Mailer: OMG System Mailer 2.0\r\n";
 
     return @mail($to, $subject, $htmlBody, $headers, "-f" . $config['from']);
 }
@@ -58,6 +65,7 @@ function sendViaSmtpSocket($to, $subject, $htmlBody, $config)
     $user = $config['user'];
     $pass = $config['pass'];
     $from = $config['from'];
+    $replyTo = !empty($config['reply_to']) ? $config['reply_to'] : $from;
     $fromName = $config['from_name'];
 
     $prefix = ($config['secure'] === 'ssl' || $port === 465) ? 'ssl://' : '';
@@ -114,12 +122,20 @@ function sendViaSmtpSocket($to, $subject, $htmlBody, $config)
     $send("RCPT TO: <{$to}>");
     $send("DATA");
 
+    $domain = isset($_SERVER['HTTP_HOST']) ? preg_replace('/^www\./', '', $_SERVER['HTTP_HOST']) : 'ohmygudness.in';
+    $msgId = '<' . md5(uniqid((string)microtime(true), true)) . '@' . $domain . '>';
+
     $headers = "MIME-Version: 1.0\r\n";
     $headers .= "Content-Type: text/html; charset=UTF-8\r\n";
     $headers .= "From: {$fromName} <{$from}>\r\n";
+    $headers .= "Reply-To: <{$replyTo}>\r\n";
     $headers .= "To: <{$to}>\r\n";
     $headers .= "Subject: {$subject}\r\n";
-    $headers .= "Date: " . date('r') . "\r\n\r\n";
+    $headers .= "Date: " . date('r') . "\r\n";
+    $headers .= "Message-ID: {$msgId}\r\n";
+    $headers .= "Auto-Submitted: auto-generated\r\n";
+    $headers .= "X-Auto-Response-Suppress: All\r\n";
+    $headers .= "X-Mailer: OMG System Mailer 2.0\r\n\r\n";
 
     $messageData = $headers . $htmlBody . "\r\n.";
     $sendRes = $send($messageData);

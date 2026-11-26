@@ -1,5 +1,6 @@
 <?php
 require_once 'config.php';
+require_once 'mailer.php';
 header('Content-Type: application/json');
 
 function logNews($msg)
@@ -50,12 +51,7 @@ function sendThankYouEmail($email)
     </body>
     </html>";
 
-    $headers = "MIME-Version: 1.0" . "\r\n";
-    $headers .= "Content-type:text/html;charset=UTF-8" . "\r\n";
-    $headers .= "From: info@ohmygudness.in" . "\r\n";
-    $headers .= "Reply-To: info@ohmygudness.in" . "\r\n";
-
-    $res = @mail($email, $subject, $message, $headers);
+    $res = sendEmail($email, $subject, $message);
     logNews("Mail to $email sent (HTML): " . ($res ? "Success" : "Failed"));
     return $res;
 }

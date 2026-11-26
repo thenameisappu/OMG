@@ -53,12 +53,94 @@ switch ($action) {
         break;
 }
 
+// ── SECURITY & ANTI-BOT SAFEGUARDS ─────────────────────────────────────────
+
+function getClientIp()
+{
+    $headers = [
+        'HTTP_CF_CONNECTING_IP',
+        'HTTP_X_FORWARDED_FOR',
+        'HTTP_CLIENT_IP',
+        'REMOTE_ADDR'
+    ];
+    foreach ($headers as $h) {
+        if (!empty($_SERVER[$h])) {
+            $parts = explode(',', $_SERVER[$h]);
+            $ip = trim($parts[0]);
+            if (filter_var($ip, FILTER_VALIDATE_IP)) {
+                return $ip;
+            }
+        }
+    }
+    return $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+}
+
+function isDisposableEmail($email)
+{
+    $disposableDomains = [
+        'tempmail.com', 'temp-mail.org', 'guerrillamail.com', 'mailinator.com',
+        '10minutemail.com', 'trashmail.com', 'yopmail.com', 'sharklasers.com',
+        'dispostable.com', 'fakemailgenerator.com', 'getairmail.com', 'throwawaymail.com',
+        'burnermail.io', 'inboxkitten.com', 'tempmailo.com', 'mohmal.com', 'crazymailing.com',
+        'mailcatch.com', 'mytemp.email', 'dropmail.me'
+    ];
+    $parts = explode('@', strtolower($email));
+    if (count($parts) < 2) return true;
+    $domain = trim($parts[1]);
+    return in_array($domain, $disposableDomains, true);
+}
+
+function checkRateLimit($db, $action, $maxHits = 5, $windowSeconds = 900)
+{
+    $ip = getClientIp();
+    $now = date('Y-m-d H:i:s');
+    $windowStart = date('Y-m-d H:i:s', time() - $windowSeconds);
+
+    try {
+        if (mt_rand(1, 40) === 1) {
+            $purgeTime = date('Y-m-d H:i:s', time() - 7200);
+            $db->exec("DELETE FROM auth_rate_limits WHERE last_attempt < '$purgeTime'");
+        }
+
+        $stmt = $db->prepare("SELECT id, hits, first_attempt FROM auth_rate_limits WHERE ip_address = :ip AND action = :action AND last_attempt >= :windowStart ORDER BY id DESC LIMIT 1");
+        $stmt->execute([':ip' => $ip, ':action' => $action, ':windowStart' => $windowStart]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($row) {
+            if ((int)$row['hits'] >= $maxHits) {
+                return false;
+            }
+            $up = $db->prepare("UPDATE auth_rate_limits SET hits = hits + 1, last_attempt = :now WHERE id = :id");
+            $up->execute([':now' => $now, ':id' => $row['id']]);
+        } else {
+            $ins = $db->prepare("INSERT INTO auth_rate_limits (ip_address, action, hits, first_attempt, last_attempt) VALUES (:ip, :action, 1, :first, :last)");
+            $ins->execute([':ip' => $ip, ':action' => $action, ':first' => $now, ':last' => $now]);
+        }
+        return true;
+    } catch (Exception $e) {
+        error_log("Rate limit check error: " . $e->getMessage());
+        return true;
+    }
+}
+
 // ── 1. USER REGISTRATION (WITH OTP EMAIL VERIFICATION) ────────────────────
 function register($db, $data)
 {
     $email = strtolower(trim($data->email ?? ''));
     $password = trim($data->password ?? '');
     $name = trim($data->name ?? '');
+
+    // Bot Honeypot: reject bots silently without dispatching emails
+    if (!empty($data->website) || !empty($data->company_url) || !empty($data->address_bypass)) {
+        http_response_code(200);
+        echo json_encode([
+            "success" => true,
+            "message" => "A new 6-digit verification code has been sent to your email.",
+            "requires_verification" => true,
+            "email" => $email
+        ]);
+        return;
+    }
 
     if (empty($email) || empty($password)) {
         http_response_code(400);
@@ -69,6 +151,19 @@ function register($db, $data)
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         http_response_code(400);
         echo json_encode(["message" => "Please enter a valid email address."]);
+        return;
+    }
+
+    if (isDisposableEmail($email)) {
+        http_response_code(400);
+        echo json_encode(["message" => "Temporary or disposable email addresses are not permitted."]);
+        return;
+    }
+
+    // IP Rate Limit: max 5 registration/OTP attempts per 15 minutes per IP
+    if (!checkRateLimit($db, 'register', 5, 900)) {
+        http_response_code(429);
+        echo json_encode(["message" => "Too many registration attempts from your connection. Please wait 15 minutes before trying again."]);
         return;
     }
 
@@ -372,6 +467,19 @@ function resendOtp($db, $data)
         return;
     }
 
+    if (isDisposableEmail($email)) {
+        http_response_code(400);
+        echo json_encode(["message" => "Temporary or disposable email addresses are not permitted."]);
+        return;
+    }
+
+    // IP Rate Limit: max 4 resend attempts per 10 minutes per IP
+    if (!checkRateLimit($db, 'resend_otp', 4, 600)) {
+        http_response_code(429);
+        echo json_encode(["message" => "Too many verification requests. Please wait 10 minutes before trying again."]);
+        return;
+    }
+
     $cooldownKey = 'last_resend_' . md5($email);
     if (isset($_SESSION[$cooldownKey]) && (time() - $_SESSION[$cooldownKey]) < 60) {
         $remaining = 60 - (time() - $_SESSION[$cooldownKey]);
@@ -408,9 +516,29 @@ function forgotPassword($db, $data)
 {
     $email = strtolower(trim($data->email ?? ''));
 
+    // Bot Honeypot: reject bots silently without dispatching emails
+    if (!empty($data->website) || !empty($data->company_url)) {
+        http_response_code(200);
+        echo json_encode(["message" => "A 6-digit password reset code has been sent to your email."]);
+        return;
+    }
+
     if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         http_response_code(400);
         echo json_encode(["message" => "Please provide a valid registered email address."]);
+        return;
+    }
+
+    if (isDisposableEmail($email)) {
+        http_response_code(400);
+        echo json_encode(["message" => "Temporary or disposable email addresses are not permitted."]);
+        return;
+    }
+
+    // IP Rate Limit: max 3 reset attempts per 10 minutes per IP
+    if (!checkRateLimit($db, 'forgot_pw', 3, 600)) {
+        http_response_code(429);
+        echo json_encode(["message" => "Too many reset attempts from your connection. Please wait 10 minutes before trying again."]);
         return;
     }
 

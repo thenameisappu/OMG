@@ -14,7 +14,7 @@ interface User {
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  signUp: (email: string, password: string, name: string) => Promise<any>;
+  signUp: (email: string, password: string, name: string, website?: string) => Promise<any>;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   verifyOtp: (email: string, otp: string) => Promise<void>;
@@ -203,9 +203,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const signUp = async (email: string, password: string, name: string) => {
+  const signUp = async (email: string, password: string, name: string, website?: string) => {
     try {
-      const res = await authService.register(email, password, name);
+      const res = await authService.register(email, password, name, website);
 
       toast({
         title: 'Verification Code Sent.',

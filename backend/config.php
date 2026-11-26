@@ -450,6 +450,17 @@ function ensureAuthTablesExist($db)
             $hash = password_hash('admin123', PASSWORD_DEFAULT);
             @$db->exec("INSERT INTO `admin_users` (`username`, `password`, `email`, `is_main_admin`) VALUES ('main_admin', '$hash', 'admin@ohmygudness.in', 1)");
         }
+
+        // 3. Auth Rate Limits Table (protects OTP and registration from bot floods)
+        $db->exec("CREATE TABLE IF NOT EXISTS `auth_rate_limits` (
+            `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            `ip_address` VARCHAR(45) NOT NULL,
+            `action` VARCHAR(50) NOT NULL,
+            `hits` INT DEFAULT 1,
+            `first_attempt` DATETIME NOT NULL,
+            `last_attempt` DATETIME NOT NULL,
+            INDEX `idx_ip_action` (`ip_address`, `action`, `last_attempt`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;");
     } catch (Exception $e) {
         error_log("Error in ensureAuthTablesExist: " . $e->getMessage());
     }

@@ -17,6 +17,7 @@ export default function ForgotPassword() {
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [email, setEmail] = useState('');
+  const [website, setWebsite] = useState(''); // Bot honeypot
   const [otp, setOtp] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -42,7 +43,7 @@ export default function ForgotPassword() {
 
     setLoading(true);
     try {
-      await authService.forgotPassword(email);
+      await authService.forgotPassword(email, website);
       toast({
         title: 'Reset code sent!',
         description: 'A 6-digit OTP code has been sent to your email address.',
@@ -135,7 +136,7 @@ export default function ForgotPassword() {
 
     setResending(true);
     try {
-      await authService.forgotPassword(email);
+      await authService.forgotPassword(email, website);
       toast({
         title: 'OTP Resent',
         description: 'A new 6-digit verification code has been sent to your email.',
@@ -172,6 +173,18 @@ export default function ForgotPassword() {
         <CardContent>
           {step === 'email' && (
             <form onSubmit={handleRequestOtp} className="space-y-4">
+              {/* Bot Honeypot: invisible to human users */}
+              <div className="hidden" aria-hidden="true" style={{ display: 'none' }}>
+                <input
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                />
+              </div>
+
               <div className="space-y-2">
                 <Label htmlFor="reset-email">Email</Label>
                 <Input
