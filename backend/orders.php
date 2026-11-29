@@ -245,21 +245,40 @@ function sendOrderWhatsAppNotification($db, $orderId)
             @file_get_contents($url, false, $ctx);
         }
 
-        // 2. Support for Generic WhatsApp Gateway / UltraMsg / Whapi / Green API (if configured)
+        // 2. Support for Generic WhatsApp Gateway / UltraMsg / Whapi / Green API (Direct Numbers or WhatsApp Group)
         $customGatewayUrl = omgGetEnv('WHATSAPP_GATEWAY_URL'); // e.g. https://api.ultramsg.com/INSTANCE/messages/chat
         $gatewayToken = omgGetEnv('WHATSAPP_GATEWAY_TOKEN');
         $adminPhones = omgGetEnv('WHATSAPP_ADMIN_PHONES'); // Comma-separated: 917353363881,918147736396
+        $groupId = omgGetEnv('WHATSAPP_GROUP_ID'); // e.g. 120363028391823912@g.us for WhatsApp Group
 
-        if (!empty($customGatewayUrl) && !empty($gatewayToken) && !empty($adminPhones)) {
-            $phoneList = explode(',', $adminPhones);
-            foreach ($phoneList as $admPhone) {
-                $cleanAdm = preg_replace('/[^0-9]/', '', $admPhone);
-                if (empty($cleanAdm)) continue;
+        if (!empty($customGatewayUrl) && !empty($gatewayToken)) {
+            $destinations = [];
 
+            // Add WhatsApp Group ID if provided
+            if (!empty($groupId)) {
+                $destinations[] = trim($groupId);
+            }
+
+            // Add Individual Admin Phone Numbers
+            if (!empty($adminPhones)) {
+                $phoneList = explode(',', $adminPhones);
+                foreach ($phoneList as $admPhone) {
+                    $clean = trim($admPhone);
+                    // Keep group jids like xxx@g.us intact, otherwise strip non-digits for phone numbers
+                    if (strpos($clean, '@') === false) {
+                        $clean = preg_replace('/[^0-9]/', '', $clean);
+                    }
+                    if (!empty($clean) && !in_array($clean, $destinations, true)) {
+                        $destinations[] = $clean;
+                    }
+                }
+            }
+
+            foreach ($destinations as $dest) {
                 $postData = http_build_query([
                     'token' => $gatewayToken,
-                    'to' => $cleanAdm,
-                    'body' => $message
+                    'to'    => $dest,
+                    'body'  => $message
                 ]);
 
                 $opts = [
