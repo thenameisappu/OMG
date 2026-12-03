@@ -34,7 +34,6 @@ export default function Checkout() {
   const { user, loading, isAuthenticated } = useAuth();
   const { toast } = useToast();
   const [isSuccess, setIsSuccess] = useState(false);
-  const [deliveryOption, setDeliveryOption] = useState('scheduled');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paymentStep, setPaymentStep] = useState<string>('');
   const [orderId, setOrderId] = useState<string | null>(null);
@@ -49,16 +48,23 @@ export default function Checkout() {
     formData?: any;
   } | null>(null);
 
-  // Get current date and time
+  const formatLocalDate = (date: Date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  // Get current date and time in local timezone
   const now = new Date();
   const currentHour = now.getHours();
-  const today = now.toISOString().split('T')[0];
+  const today = formatLocalDate(now);
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().split('T')[0];
+  const tomorrowStr = formatLocalDate(tomorrow);
   const dayAfterTomorrow = new Date(now);
   dayAfterTomorrow.setDate(dayAfterTomorrow.getDate() + 2);
-  const dayAfterTomorrowStr = dayAfterTomorrow.toISOString().split('T')[0];
+  const dayAfterTomorrowStr = formatLocalDate(dayAfterTomorrow);
 
   const isAfter1PM = currentHour >= 13;
   const isAfter6PM = currentHour >= 18;
@@ -73,11 +79,15 @@ export default function Checkout() {
     ];
 
     if (option === 'same-day' || date === today) {
-      return slots.filter(slot => currentHour + 3 <= slot.cutoff + 3);
+      return slots.filter(slot => currentHour <= slot.cutoff);
     }
 
     return slots;
   };
+
+  const defaultDeliveryOption = isAfter1PM ? 'scheduled' : 'same-day';
+  const defaultDeliveryDate = isAfter1PM ? tomorrowStr : today;
+  const initialSlots = getTimeSlots(defaultDeliveryDate, defaultDeliveryOption);
 
   const form = useForm({
     mode: 'onChange',
@@ -90,11 +100,14 @@ export default function Checkout() {
       address: user?.address || '',
       city: 'Bengaluru',
       pincode: '',
-      deliveryOption: isAfter1PM ? 'scheduled' : 'same-day',
-      deliveryDate: isAfter1PM ? tomorrowStr : today,
-      deliveryTime: 'morning',
+      deliveryOption: defaultDeliveryOption,
+      deliveryDate: defaultDeliveryDate,
+      deliveryTime: initialSlots[0]?.value || 'morning',
     },
   });
+
+  const deliveryOption = form.watch('deliveryOption');
+  const selectedDeliveryDate = form.watch('deliveryDate');
 
   // Redirect if not authenticated
   useEffect(() => {
@@ -121,7 +134,6 @@ export default function Checkout() {
 
   // Update time slot when delivery option changes
   const handleDeliveryOptionChange = (value: string) => {
-    setDeliveryOption(value);
     if (value === 'midnight') {
       form.setValue('deliveryTime', 'midnight');
       form.setValue('deliveryDate', isAfter6PM ? dayAfterTomorrowStr : tomorrowStr);
@@ -702,7 +714,7 @@ export default function Checkout() {
                               field.onChange(value);
                               handleDeliveryOptionChange(value);
                             }}
-                            defaultValue={field.value}
+                            value={field.value}
                             className="grid grid-cols-1 md:grid-cols-3 gap-4"
                           >
                             <Label
@@ -763,7 +775,7 @@ export default function Checkout() {
                             <Input
                               type="date"
                               {...field}
-                              min={deliveryOption === 'midnight' ? (isAfter6PM ? dayAfterTomorrowStr : tomorrowStr) : tomorrowStr}
+                              min={deliveryOption === 'midnight' ? (isAfter6PM ? dayAfterTomorrowStr : tomorrowStr) : (deliveryOption === 'same-day' ? today : tomorrowStr)}
                               className="h-12"
                               required
                             />
@@ -785,7 +797,7 @@ export default function Checkout() {
                               </div>
                             ) : (
                               <select {...field} className="w-full h-12 rounded-md border border-input bg-background px-3 text-sm focus:ring-1 focus:ring-secondary outline-none">
-                                {getTimeSlots(form.getValues('deliveryDate'), deliveryOption).map(slot => (
+                                {getTimeSlots(selectedDeliveryDate, deliveryOption).map(slot => (
                                   <option key={slot.value} value={slot.value}>{slot.label}</option>
                                 ))}
                               </select>
