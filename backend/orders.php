@@ -373,25 +373,37 @@ function dispatchOrderConfirmationAndAlertEmails($db, $orderId)
         $itemStmt->execute([':id' => $orderId]);
         $items = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
 
+        $anySent = false;
+
         // 1. Send Customer Confirmation Email
         if (!empty($order['customer_email'])) {
             $customerSubject = "Order Confirmed #" . substr($orderId, 0, 8) . " | Oh My Gudness";
             $customerHtml = buildOrderConfirmationEmail($order, $items);
-            @sendEmail($order['customer_email'], $customerSubject, $customerHtml);
+            if (@sendEmail($order['customer_email'], $customerSubject, $customerHtml)) {
+                $anySent = true;
+            }
         }
 
-        // 2. Send Admin Notification Email
-        $adminEmail = omgGetEnv('ADMIN_NOTIFICATION_EMAIL', 'info@ohmygudness.in');
-        if (!empty($adminEmail)) {
-            $adminSubject = "🚨 [NEW ORDER] ₹" . number_format((float)$order['total_amount']) . " from " . ($order['customer_name'] ?? 'Client');
-            $adminHtml = buildAdminOrderNotificationEmail($order, $items);
-            @sendEmail($adminEmail, $adminSubject, $adminHtml);
+        // 2. Send Admin Notification Email(s)
+        $adminRecipients = function_exists('getAdminNotificationEmails')
+            ? getAdminNotificationEmails()
+            : [omgGetEnv('ADMIN_NOTIFICATION_EMAIL') ?: omgGetEnv('ADMIN_EMAIL', 'info@ohmygudness.in')];
+        $adminSubject = "🚨 [NEW ORDER] ₹" . number_format((float)$order['total_amount']) . " from " . ($order['customer_name'] ?? 'Client');
+        $adminHtml = buildAdminOrderNotificationEmail($order, $items);
+        foreach ($adminRecipients as $adminEmail) {
+            if (!empty($adminEmail) && @sendEmail($adminEmail, $adminSubject, $adminHtml)) {
+                $anySent = true;
+            }
         }
 
-        // Mark email_sent = 1
-        $upd = $db->prepare("UPDATE orders SET email_sent = 1 WHERE id = :id");
-        $upd->execute([':id' => $orderId]);
-        return true;
+        // Mark email_sent = 1 only when at least one email actually dispatched cleanly
+        if ($anySent) {
+            $upd = $db->prepare("UPDATE orders SET email_sent = 1 WHERE id = :id");
+            $upd->execute([':id' => $orderId]);
+        } else {
+            error_log("Order #{$orderId} email dispatch failed: " . ($GLOBALS['OMG_LAST_MAIL_ERROR'] ?? 'Unknown mail error'));
+        }
+        return $anySent;
     } catch (Exception $e) {
         error_log("Order notification dispatch error: " . $e->getMessage());
         return false;

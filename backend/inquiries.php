@@ -1,4 +1,4 @@
-+<?php
+<?php
 require_once 'config.php';
 require_once 'mailer.php';
 header('Content-Type: application/json');

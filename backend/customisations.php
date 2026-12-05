@@ -1,5 +1,6 @@
 <?php
 require_once 'config.php';
+require_once 'mailer.php';
 header('Content-Type: application/json');
 
 try {
@@ -51,6 +52,27 @@ try {
         $stmt->bindParam(':message', $message);
 
         if ($stmt->execute()) {
+            $customisationId = $db->lastInsertId();
+
+            try {
+                if (function_exists('dispatchCustomisationEmails')) {
+                    dispatchCustomisationEmails([
+                        'id' => $customisationId,
+                        'name' => $name,
+                        'email' => $email,
+                        'contact_no' => $contact_no,
+                        'event_type' => $event_type,
+                        'service_name' => $service_name,
+                        'address' => $address,
+                        'city' => $city,
+                        'message' => $message,
+                        'created_at' => date('Y-m-d H:i:s')
+                    ]);
+                }
+            } catch (Exception $mailEx) {
+                error_log("Customisation email notification error: " . $mailEx->getMessage());
+            }
+
             http_response_code(201);
             echo json_encode(['success' => true, 'message' => 'Customisation request saved successfully.']);
         }

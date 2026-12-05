@@ -16,11 +16,21 @@ function getSmtpConfig()
     ];
 }
 
+function getAdminNotificationEmails()
+{
+    $raw = omgGetEnv('ADMIN_NOTIFICATION_EMAIL') ?: omgGetEnv('ADMIN_EMAIL', 'info@ohmygudness.in');
+    $list = array_filter(array_map('trim', explode(',', $raw)), function ($email) {
+        return filter_var($email, FILTER_VALIDATE_EMAIL);
+    });
+    return !empty($list) ? array_values($list) : ['info@ohmygudness.in'];
+}
+
 /**
  * Sends HTML Email using SMTP socket client or native PHP mail() fallback
  */
 function sendEmail($to, $subject, $htmlBody)
 {
+    $GLOBALS['OMG_LAST_MAIL_ERROR'] = '';
     $config = getSmtpConfig();
 
     // 1. Try sending via SMTP socket if credentials exist
@@ -31,14 +41,18 @@ function sendEmail($to, $subject, $htmlBody)
                 return true;
             }
         } catch (Exception $e) {
+            $GLOBALS['OMG_LAST_MAIL_ERROR'] = $e->getMessage();
             error_log("SMTP Mail send failed: " . $e->getMessage());
         }
+    } else {
+        $GLOBALS['OMG_LAST_MAIL_ERROR'] = 'SMTP credentials (SMTP_HOST, SMTP_USER, SMTP_PASS) are not configured; fell back to PHP mail().';
     }
 
     // 2. Fallback to native PHP mail() function
     $fromHeader = !empty($config['from_name'])
         ? '=?UTF-8?B?' . base64_encode($config['from_name']) . '?= <' . $config['from'] . '>'
         : $config['from'];
+    $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
     $replyTo = !empty($config['reply_to']) ? $config['reply_to'] : $config['from'];
     $domain = isset($_SERVER['HTTP_HOST']) ? preg_replace('/^www\./', '', $_SERVER['HTTP_HOST']) : 'ohmygudness.in';
     $msgId = '<' . md5(uniqid((string)microtime(true), true)) . '@' . $domain . '>';
@@ -52,7 +66,11 @@ function sendEmail($to, $subject, $htmlBody)
     $headers .= "X-Auto-Response-Suppress: All\r\n";
     $headers .= "X-Mailer: OMG System Mailer 2.0\r\n";
 
-    return @mail($to, $subject, $htmlBody, $headers, "-f" . $config['from']);
+    $mailOk = @mail($to, $encodedSubject, $htmlBody, $headers, "-f" . $config['from']);
+    if (!$mailOk && empty($GLOBALS['OMG_LAST_MAIL_ERROR'])) {
+        $GLOBALS['OMG_LAST_MAIL_ERROR'] = 'PHP mail() returned false.';
+    }
+    return $mailOk;
 }
 
 /**
@@ -68,7 +86,8 @@ function sendViaSmtpSocket($to, $subject, $htmlBody, $config)
     $replyTo = !empty($config['reply_to']) ? $config['reply_to'] : $from;
     $fromName = $config['from_name'];
 
-    $prefix = ($config['secure'] === 'ssl' || $port === 465) ? 'ssl://' : '';
+    $useSsl = ($config['secure'] === 'ssl' || $port === 465);
+    $prefix = $useSsl ? 'ssl://' : '';
     $socketHost = $prefix . $host;
 
     $context = stream_context_create([
@@ -99,13 +118,24 @@ function sendViaSmtpSocket($to, $subject, $htmlBody, $config)
         return $read();
     };
 
-    $read();
-    $send("EHLO " . gethostname());
+    $greeting = $read();
+    if (strpos($greeting, '220') !== 0) {
+        fclose($socket);
+        throw new Exception("SMTP greeting failed: " . trim($greeting));
+    }
 
-    if ($config['secure'] === 'tls' || $port === 587) {
-        $send("STARTTLS");
+    $ehloHost = gethostname() ?: 'localhost';
+    $send("EHLO " . $ehloHost);
+
+    // Only issue STARTTLS on non-SSL connections (e.g. port 587)
+    if (!$useSsl && ($config['secure'] === 'tls' || $port === 587)) {
+        $tlsRes = $send("STARTTLS");
+        if (strpos($tlsRes, '220') !== 0) {
+            fclose($socket);
+            throw new Exception("STARTTLS failed: " . trim($tlsRes));
+        }
         stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT);
-        $send("EHLO " . gethostname());
+        $send("EHLO " . $ehloHost);
     }
 
     $authRes = $send("AUTH LOGIN");
@@ -116,34 +146,68 @@ function sendViaSmtpSocket($to, $subject, $htmlBody, $config)
             fclose($socket);
             throw new Exception("SMTP Authentication failed: " . trim($passRes));
         }
+    } else {
+        fclose($socket);
+        throw new Exception("SMTP AUTH LOGIN rejected: " . trim($authRes));
     }
 
-    $send("MAIL FROM: <{$from}>");
-    $send("RCPT TO: <{$to}>");
-    $send("DATA");
+    $envelopeFrom = $from;
+    $mailFromRes = $send("MAIL FROM: <{$envelopeFrom}>");
+    if (strpos($mailFromRes, '250') !== 0 && $envelopeFrom !== $user && filter_var($user, FILTER_VALIDATE_EMAIL)) {
+        // Fallback to SMTP_USER as envelope sender if server forbids alias in MAIL FROM
+        $envelopeFrom = $user;
+        $mailFromRes = $send("MAIL FROM: <{$envelopeFrom}>");
+    }
+    if (strpos($mailFromRes, '250') !== 0) {
+        fclose($socket);
+        throw new Exception("SMTP MAIL FROM rejected: " . trim($mailFromRes));
+    }
+
+    $rcptRes = $send("RCPT TO: <{$to}>");
+    if (strpos($rcptRes, '250') !== 0 && strpos($rcptRes, '251') !== 0) {
+        fclose($socket);
+        throw new Exception("SMTP RCPT TO rejected ({$to}): " . trim($rcptRes));
+    }
+
+    $dataRes = $send("DATA");
+    if (strpos($dataRes, '354') !== 0) {
+        fclose($socket);
+        throw new Exception("SMTP DATA command rejected: " . trim($dataRes));
+    }
 
     $domain = isset($_SERVER['HTTP_HOST']) ? preg_replace('/^www\./', '', $_SERVER['HTTP_HOST']) : 'ohmygudness.in';
     $msgId = '<' . md5(uniqid((string)microtime(true), true)) . '@' . $domain . '>';
+    $encodedFrom = !empty($fromName)
+        ? '=?UTF-8?B?' . base64_encode($fromName) . '?= <' . $envelopeFrom . '>'
+        : $envelopeFrom;
+    $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
 
     $headers = "MIME-Version: 1.0\r\n";
     $headers .= "Content-Type: text/html; charset=UTF-8\r\n";
-    $headers .= "From: {$fromName} <{$from}>\r\n";
+    $headers .= "From: {$encodedFrom}\r\n";
     $headers .= "Reply-To: <{$replyTo}>\r\n";
     $headers .= "To: <{$to}>\r\n";
-    $headers .= "Subject: {$subject}\r\n";
+    $headers .= "Subject: {$encodedSubject}\r\n";
     $headers .= "Date: " . date('r') . "\r\n";
     $headers .= "Message-ID: {$msgId}\r\n";
     $headers .= "Auto-Submitted: auto-generated\r\n";
     $headers .= "X-Auto-Response-Suppress: All\r\n";
     $headers .= "X-Mailer: OMG System Mailer 2.0\r\n\r\n";
 
-    $messageData = $headers . $htmlBody . "\r\n.";
+    $normalizedBody = preg_replace("/\r?\n/", "\r\n", $htmlBody);
+    $normalizedBody = preg_replace('/^\./m', '..', $normalizedBody);
+
+    $messageData = $headers . $normalizedBody . "\r\n.";
     $sendRes = $send($messageData);
 
     $send("QUIT");
     fclose($socket);
 
-    return strpos($sendRes, '250') === 0;
+    if (strpos($sendRes, '250') !== 0) {
+        throw new Exception("SMTP message delivery failed: " . trim($sendRes));
+    }
+
+    return true;
 }
 
 /**
@@ -400,7 +464,8 @@ function buildOrderConfirmationEmail($order, $items = [])
     foreach ($items as $item) {
         $pName = htmlspecialchars($item['name'] ?? ($item['product_name'] ?? 'Luxury Arrangement'));
         $qty = (int)($item['quantity'] ?? 1);
-        $itemTotal = number_format((float)($item['price'] ?? 0) * $qty, 2);
+        $unitPrice = (float)($item['unit_price'] ?? ($item['price'] ?? 0));
+        $itemTotal = number_format($unitPrice * $qty, 2);
 
         $itemsRows .= '
         <tr style="border-bottom: 1px solid #1E293B;">
@@ -513,7 +578,8 @@ function buildAdminOrderNotificationEmail($order, $items = [])
     foreach ($items as $item) {
         $pName = htmlspecialchars($item['name'] ?? ($item['product_name'] ?? 'Item'));
         $qty = (int)($item['quantity'] ?? 1);
-        $price = number_format((float)($item['price'] ?? 0), 2);
+        $unitPrice = (float)($item['unit_price'] ?? ($item['price'] ?? 0));
+        $price = number_format($unitPrice, 2);
         $itemsList .= '<li style="margin-bottom: 6px;"><strong>' . $pName . '</strong> &times; ' . $qty . ' (₹' . $price . ' each)</li>';
     }
 
@@ -722,17 +788,92 @@ function buildCustomerInquiryConfirmationEmail($inquiry)
  */
 function dispatchInquiryEmails($inquiry)
 {
-    // 1. Send Alert to Store Admin
-    $adminEmail = omgGetEnv('ADMIN_EMAIL', 'info@ohmygudness.in');
+    // 1. Send Alert to Store Admin(s)
     $adminSubject = "✨ [NEW INQUIRY] " . ($inquiry['event_type'] ?? 'Surprise Event') . " from " . ($inquiry['name'] ?? 'Client');
     $adminHtml = buildAdminInquiryAlertEmail($inquiry);
-    sendEmail($adminEmail, $adminSubject, $adminHtml);
+    foreach (getAdminNotificationEmails() as $adminEmail) {
+        sendEmail($adminEmail, $adminSubject, $adminHtml);
+    }
 
     // 2. Send Acknowledgment to Customer
     $customerEmail = trim($inquiry['email'] ?? '');
     if (!empty($customerEmail) && filter_var($customerEmail, FILTER_VALIDATE_EMAIL)) {
         $customerSubject = "✨ Your Bespoke Experience Inquiry with Oh My Gudness Bangalore";
         $customerHtml = buildCustomerInquiryConfirmationEmail($inquiry);
+        sendEmail($customerEmail, $customerSubject, $customerHtml);
+    }
+
+    return true;
+}
+
+/**
+ * Dispatches Admin Notification and Customer Acknowledgment Emails for Custom Floral Requests
+ */
+function dispatchCustomisationEmails($customisation)
+{
+    $name = htmlspecialchars($customisation['name'] ?? 'Valued Customer');
+    $email = htmlspecialchars($customisation['email'] ?? 'N/A');
+    $phone = htmlspecialchars($customisation['contact_no'] ?? 'N/A');
+    $cleanPhone = preg_replace('/[^0-9]/', '', $phone);
+    if (strlen($cleanPhone) === 10) {
+        $cleanPhone = '91' . $cleanPhone;
+    }
+    $eventType = htmlspecialchars($customisation['event_type'] ?? 'Custom Floral Arrangement');
+    $serviceName = htmlspecialchars($customisation['service_name'] ?? '');
+    $address = htmlspecialchars($customisation['address'] ?? 'N/A');
+    $city = htmlspecialchars($customisation['city'] ?? 'Bengaluru');
+    $message = nl2br(htmlspecialchars($customisation['message'] ?? ''));
+    $time = !empty($customisation['created_at']) ? $customisation['created_at'] : date('D, d M Y - h:i A');
+
+    $adminSubject = "🌸 [NEW CUSTOMISATION] " . ($customisation['event_type'] ?? 'Custom Floral') . " from " . ($customisation['name'] ?? 'Client');
+    $adminHtml = '
+    <div style="font-family: Arial, sans-serif; max-width: 620px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
+        <div style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); padding: 24px 28px; border-bottom: 3px solid #d97706;">
+            <div style="color: #f59e0b; font-size: 11px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 6px;">🌸 NEW CUSTOM FLORAL REQUEST</div>
+            <h1 style="color: #ffffff; font-size: 20px; margin: 0; font-family: Georgia, serif;">' . $eventType . '</h1>
+            <div style="color: #94a3b8; font-size: 12px; margin-top: 6px;">Received: ' . $time . '</div>
+        </div>
+        <div style="padding: 24px 28px;">
+            <p style="font-size: 14px; color: #334155; line-height: 1.6; margin-top: 0;">
+                <strong>Customer:</strong> ' . $name . '<br>
+                <strong>Phone:</strong> <a href="tel:' . $phone . '">' . $phone . '</a> &bull; <a href="https://wa.me/' . $cleanPhone . '">Chat on WhatsApp</a><br>
+                <strong>Email:</strong> <a href="mailto:' . $email . '">' . $email . '</a><br>
+                ' . ($serviceName ? '<strong>Selection:</strong> ' . $serviceName . '<br>' : '') . '
+                <strong>Location:</strong> ' . $address . ($city ? ', ' . $city : '') . '
+            </p>
+            <div style="background: #fffbeb; border-left: 4px solid #f59e0b; padding: 14px 16px; border-radius: 8px; font-size: 14px; color: #78350f; margin: 18px 0;">
+                ' . ($message ?: 'No message provided.') . '
+            </div>
+            <div style="text-align: center; margin-top: 22px;">
+                <a href="https://ohmygudness.in/backend/admin.php?tab=customisations" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; padding: 10px 22px; border-radius: 8px; font-size: 13px; font-weight: bold;">
+                    Open in Admin Customisations &rarr;
+                </a>
+            </div>
+        </div>
+    </div>';
+
+    foreach (getAdminNotificationEmails() as $adminEmail) {
+        sendEmail($adminEmail, $adminSubject, $adminHtml);
+    }
+
+    $customerEmail = trim($customisation['email'] ?? '');
+    if (!empty($customerEmail) && filter_var($customerEmail, FILTER_VALIDATE_EMAIL)) {
+        $customerSubject = "🌸 We Received Your Custom Floral Request | Oh My Gudness";
+        $customerHtml = '
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
+            <div style="background: #0a0e17; padding: 28px 24px; text-align: center; border-bottom: 2px solid #d4af37;">
+                <div style="color: #d4af37; font-size: 20px; font-weight: 700; letter-spacing: 4px; font-family: Georgia, serif;">OH MY GUDNESS</div>
+            </div>
+            <div style="padding: 28px;">
+                <h2 style="margin-top: 0; font-family: Georgia, serif; color: #0f172a;">Dear ' . $name . ',</h2>
+                <p style="font-size: 14px; color: #334155; line-height: 1.7;">
+                    Thank you for sharing your custom floral vision with <strong>Oh My Gudness</strong>! Our master florist team has received your request for <strong>' . $eventType . '</strong> and will contact you shortly.
+                </p>
+                <p style="font-size: 13px; color: #64748b; margin-top: 24px;">
+                    Need quick help? WhatsApp us at <a href="https://wa.me/918147736396" style="color: #16a34a;">+91 81477 36396</a> or reply to <a href="mailto:info@ohmygudness.in">info@ohmygudness.in</a>.
+                </p>
+            </div>
+        </div>';
         sendEmail($customerEmail, $customerSubject, $customerHtml);
     }
 

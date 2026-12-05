@@ -1,6 +1,7 @@
 <?php
 // FEATURE 2 & 7: ADMIN PANEL DATA REFLECTION & ORDER MANAGEMENT
 require_once 'config.php';
+require_once 'mailer.php';
 
 // --- ADMIN AUTHENTICATION & SETUP ---
 if (session_status() === PHP_SESSION_NONE) {
@@ -151,6 +152,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     exit();
 }
 
+// Handle Admin Test Email Dispatch
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'test_admin_email') {
+    if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
+        $_SESSION['error_message'] = "Unauthorized.";
+        header("Location: admin.php?tab=orders");
+        exit();
+    }
+
+    $smtpCfg = getSmtpConfig();
+    $recipients = getAdminNotificationEmails();
+    $subject = "✅ [TEST EMAIL] Oh My Gudness Mail Delivery Check";
+    $body = '<div style="font-family: Arial, sans-serif; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px; max-width: 520px;">'
+        . '<h2 style="margin-top: 0; color: #0f172a;">Email Delivery Working!</h2>'
+        . '<p style="font-size: 14px; color: #334155;">This is a live test alert from your <strong>Oh My Gudness</strong> Admin Panel.</p>'
+        . '<p style="font-size: 12px; color: #64748b;">'
+        . '<strong>SMTP Host:</strong> ' . htmlspecialchars($smtpCfg['host'] ?: '(PHP mail fallback)') . '<br>'
+        . '<strong>From:</strong> ' . htmlspecialchars($smtpCfg['from']) . '<br>'
+        . '<strong>Reply-To:</strong> ' . htmlspecialchars($smtpCfg['reply_to']) . '<br>'
+        . '<strong>Recipients:</strong> ' . htmlspecialchars(implode(', ', $recipients)) . '<br>'
+        . '<strong>Timestamp:</strong> ' . date('Y-m-d H:i:s')
+        . '</p></div>';
+
+    $allOk = true;
+    foreach ($recipients as $to) {
+        if (!sendEmail($to, $subject, $body)) {
+            $allOk = false;
+        }
+    }
+
+    if ($allOk) {
+        $_SESSION['success_message'] = "Test notification email sent cleanly to: " . implode(', ', $recipients) . " (via " . ($smtpCfg['host'] ?: 'PHP mail()') . "). Please check Inbox/Spam.";
+    } else {
+        $errDetail = $GLOBALS['OMG_LAST_MAIL_ERROR'] ?? 'Unknown mail error';
+        $_SESSION['error_message'] = "Email dispatch failed for " . implode(', ', $recipients) . ". Detail: " . $errDetail;
+    }
+
+    header("Location: admin.php?tab=orders");
+    exit();
+}
+
 // Fetch All Non-Archived Orders
 // is_archived = 0 (or column does not exist yet — use COALESCE for safety during migration window)
 $query = "SELECT * FROM orders WHERE COALESCE(is_archived, 0) = 0 ORDER BY created_at DESC";
@@ -208,12 +249,21 @@ require_once 'admin_header.php';
             <h1 class="text-2xl sm:text-3xl font-serif font-bold text-slate-900">Order Management</h1>
             <p class="text-slate-500 text-sm mt-1">Track customer orders, manage statuses, and view live purchases.</p>
         </div>
-        <?php if ($isMainAdminResetAllowed): ?>
-            <button type="button" onclick="openFreshResetModal()"
-                class="py-2.5 px-4 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 font-bold rounded-xl text-xs shadow-2xs transition-all flex items-center gap-2 w-fit">
-                <span>🧹</span> Fresh Start Reset
-            </button>
-        <?php endif; ?>
+        <div class="flex flex-wrap items-center gap-2.5">
+            <form method="POST" action="admin.php?tab=orders" class="inline">
+                <input type="hidden" name="action" value="test_admin_email">
+                <button type="submit"
+                    class="py-2.5 px-4 bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 font-semibold rounded-xl text-xs shadow-2xs transition-all flex items-center gap-2">
+                    <span>✉️</span> Test Admin Email
+                </button>
+            </form>
+            <?php if ($isMainAdminResetAllowed): ?>
+                <button type="button" onclick="openFreshResetModal()"
+                    class="py-2.5 px-4 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 font-bold rounded-xl text-xs shadow-2xs transition-all flex items-center gap-2 w-fit">
+                    <span>🧹</span> Fresh Start Reset
+                </button>
+            <?php endif; ?>
+        </div>
     </div>
 
     <?php if (!empty($message)): ?>
