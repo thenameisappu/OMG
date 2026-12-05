@@ -455,6 +455,9 @@ switch ($tab) {
     case 'products':
         require_once 'admin_products.php';
         break;
+    case 'users':
+        require_once 'admin_users.php';
+        break;
     case 'manage':
         require_once 'admin_manage.php';
         break;

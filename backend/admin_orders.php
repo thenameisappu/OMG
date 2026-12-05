@@ -75,11 +75,81 @@ if (isset($_GET['action']) && $_GET['action'] === 'get_latest_order') {
     }
 }
 
-$message = "";
-$error = "";
+$message = $_SESSION['success_message'] ?? '';
+$error = $_SESSION['error_message'] ?? '';
+unset($_SESSION['success_message'], $_SESSION['error_message']);
 
-$message = "";
-$error = "";
+// Resolve Main Admin privilege safely
+$isMainAdminResetAllowed = !empty($_SESSION['is_main_admin']) || (($_SESSION['admin_username'] ?? '') === 'main_admin');
+if (!$isMainAdminResetAllowed && !empty($_SESSION['admin_username'])) {
+    try {
+        $admChk = $db->prepare("SELECT is_main_admin FROM admin_users WHERE username = :u LIMIT 1");
+        $admChk->execute([':u' => $_SESSION['admin_username']]);
+        $admRow = $admChk->fetch(PDO::FETCH_ASSOC);
+        if ($admRow && !empty($admRow['is_main_admin'])) {
+            $isMainAdminResetAllowed = true;
+        }
+    } catch (Exception $e) {
+    }
+}
+
+// Handle Fresh Start Reset (Orders + User Order History, Inquiries, Customisations)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'fresh_start_reset') {
+    if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true || !$isMainAdminResetAllowed) {
+        $_SESSION['error_message'] = "Only the Main Administrator can reset live records.";
+        header("Location: admin.php?tab=orders");
+        exit();
+    }
+
+    $resetOrders = !empty($_POST['reset_orders']);
+    $resetInquiries = !empty($_POST['reset_inquiries']);
+    $resetCustomisations = !empty($_POST['reset_customisations']);
+
+    if (!$resetOrders && !$resetInquiries && !$resetCustomisations) {
+        $_SESSION['error_message'] = "Please select at least one section to reset.";
+        header("Location: admin.php?tab=orders");
+        exit();
+    }
+
+    try {
+        $clearedParts = [];
+        $db->beginTransaction();
+
+        if ($resetOrders) {
+            $db->exec("DELETE FROM order_items");
+            $db->exec("DELETE FROM orders");
+            $clearedParts[] = "Orders & User Profile Order History";
+        }
+        if ($resetInquiries) {
+            $db->exec("DELETE FROM inquiries");
+            $clearedParts[] = "Inquiries";
+        }
+        if ($resetCustomisations) {
+            $db->exec("DELETE FROM customisations");
+            $clearedParts[] = "Customisations";
+        }
+
+        $db->commit();
+
+        // Reset auto-increment counters cleanly outside transaction
+        if ($resetInquiries) {
+            try { @$db->exec("ALTER TABLE inquiries AUTO_INCREMENT = 1"); } catch (Exception $e) {}
+        }
+        if ($resetCustomisations) {
+            try { @$db->exec("ALTER TABLE customisations AUTO_INCREMENT = 1"); } catch (Exception $e) {}
+        }
+
+        $_SESSION['success_message'] = "Fresh start complete! Reset: " . implode(', ', $clearedParts) . ". Subscriptions, Surprises, Products, and Users remain untouched.";
+    } catch (Exception $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        $_SESSION['error_message'] = "Reset failed: " . $e->getMessage();
+    }
+
+    header("Location: admin.php?tab=orders");
+    exit();
+}
 
 // Fetch All Non-Archived Orders
 // is_archived = 0 (or column does not exist yet — use COALESCE for safety during migration window)
@@ -138,7 +208,30 @@ require_once 'admin_header.php';
             <h1 class="text-2xl sm:text-3xl font-serif font-bold text-slate-900">Order Management</h1>
             <p class="text-slate-500 text-sm mt-1">Track customer orders, manage statuses, and view live purchases.</p>
         </div>
+        <?php if ($isMainAdminResetAllowed): ?>
+            <button type="button" onclick="openFreshResetModal()"
+                class="py-2.5 px-4 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 font-bold rounded-xl text-xs shadow-2xs transition-all flex items-center gap-2 w-fit">
+                <span>🧹</span> Fresh Start Reset
+            </button>
+        <?php endif; ?>
     </div>
+
+    <?php if (!empty($message)): ?>
+        <div class="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-3 rounded-xl text-sm font-medium flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <span>✅</span> <span><?php echo htmlspecialchars($message); ?></span>
+            </div>
+            <button onclick="this.parentElement.remove()" class="text-emerald-500 hover:text-emerald-800 font-bold">×</button>
+        </div>
+    <?php endif; ?>
+    <?php if (!empty($error)): ?>
+        <div class="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-sm font-medium flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <span>❌</span> <span><?php echo htmlspecialchars($error); ?></span>
+            </div>
+            <button onclick="this.parentElement.remove()" class="text-rose-500 hover:text-rose-800 font-bold">×</button>
+        </div>
+    <?php endif; ?>
 
     <!-- Quick Stats Grid -->
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
@@ -327,12 +420,93 @@ require_once 'admin_header.php';
     </div>
 </div>
 
+<!-- ── FRESH START RESET MODAL ───────────────────────────────────────────── -->
+<div id="freshResetModal" class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs hidden items-center justify-center p-4">
+    <div class="bg-white max-w-md w-full rounded-2xl p-6 shadow-2xl space-y-5">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div class="flex items-center gap-2">
+                <span class="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center text-sm">🧹</span>
+                <h3 class="text-lg font-serif font-bold text-slate-900">Fresh Start Reset</h3>
+            </div>
+            <button type="button" onclick="closeFreshResetModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold leading-none">×</button>
+        </div>
+
+        <form method="POST" action="admin.php?tab=orders" class="space-y-4">
+            <input type="hidden" name="action" value="fresh_start_reset">
+
+            <p class="text-xs text-slate-600 leading-relaxed">
+                Permanently clear existing test records so you can start receiving fresh orders and inquiries cleanly:
+            </p>
+
+            <div class="space-y-2.5 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 text-xs">
+                <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input type="checkbox" name="reset_orders" value="1" checked class="mt-0.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500">
+                    <span>
+                        <strong class="text-slate-900 block">Orders & User Profile Order History</strong>
+                        <span class="text-slate-500">Clears all orders & order items from Admin Orders and customer profiles.</span>
+                    </span>
+                </label>
+                <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input type="checkbox" name="reset_inquiries" value="1" checked class="mt-0.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500">
+                    <span>
+                        <strong class="text-slate-900 block">Bespoke Inquiries</strong>
+                        <span class="text-slate-500">Clears all existing inquiries from the Inquiries tab.</span>
+                    </span>
+                </label>
+                <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input type="checkbox" name="reset_customisations" value="1" checked class="mt-0.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500">
+                    <span>
+                        <strong class="text-slate-900 block">Customisations</strong>
+                        <span class="text-slate-500">Clears all existing custom floral requests.</span>
+                    </span>
+                </label>
+            </div>
+
+            <div class="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs text-emerald-800 space-y-1">
+                <p class="font-semibold">✅ Safe Guarantee — Untouched Sections:</p>
+                <p><strong>Subscriptions</strong>, <strong>Surprises</strong>, <strong>Products</strong> (including catalog & stock), and <strong>Registered Users</strong> will NOT be changed.</p>
+            </div>
+
+            <div class="flex items-center justify-end gap-3 pt-1">
+                <button type="button" onclick="closeFreshResetModal()"
+                    class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 transition-colors">
+                    Cancel
+                </button>
+                <button type="submit"
+                    class="px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold hover:bg-rose-700 transition-colors shadow-sm">
+                    Reset Selected Now
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- ── ARCHIVE SUCCESS NOTIFICATION ───────────────────────────────────────── -->
 <div id="archive-success-toast" class="hidden fixed bottom-6 right-6 z-50 bg-emerald-600 text-white px-5 py-3 rounded-xl shadow-lg text-sm font-semibold flex items-center gap-2 transition-all">
     <span>✅</span><span id="archive-success-msg"></span>
 </div>
 
 <script>
+function openFreshResetModal() {
+    const modal = document.getElementById('freshResetModal');
+    if (modal) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    }
+}
+function closeFreshResetModal() {
+    const modal = document.getElementById('freshResetModal');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+}
+const freshModalEl = document.getElementById('freshResetModal');
+if (freshModalEl) {
+    freshModalEl.addEventListener('click', function(e) {
+        if (e.target === this) closeFreshResetModal();
+    });
+}
 async function updateStatus(orderId, newStatus) {
     const msgSpan = document.getElementById('msg-' + orderId);
     try {

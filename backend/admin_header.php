@@ -88,6 +88,8 @@ if (empty($currentTab)) {
         $currentTab = 'surprises';
     elseif (strpos($currentPage, 'products') !== false)
         $currentTab = 'products';
+    elseif (strpos($currentPage, 'users') !== false)
+        $currentTab = 'users';
     elseif (strpos($currentPage, 'manage') !== false)
         $currentTab = 'manage';
     else
@@ -184,6 +186,8 @@ if (!$isLoggedIn && $currentPage !== 'admin.php') {
                             class="<?php echo $currentTab === 'surprises' ? 'bg-slate-800 text-amber-400 font-semibold border border-amber-400/20' : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'; ?> px-3 py-2 rounded-lg text-sm transition-all flex items-center gap-1.5">Surprises</a>
                         <a href="admin.php?tab=products"
                             class="<?php echo $currentTab === 'products' ? 'bg-slate-800 text-amber-400 font-semibold border border-amber-400/20' : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'; ?> px-3 py-2 rounded-lg text-sm transition-all flex items-center gap-1.5">Products</a>
+                        <a href="admin.php?tab=users"
+                            class="<?php echo $currentTab === 'users' ? 'bg-slate-800 text-amber-400 font-semibold border border-amber-400/20' : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'; ?> px-3 py-2 rounded-lg text-sm transition-all flex items-center gap-1.5">Users</a>
                         <?php if ($isMainAdmin): ?>
                             <a href="admin.php?tab=manage"
                                 class="<?php echo $currentTab === 'manage' ? 'bg-slate-800 text-amber-400 font-semibold border border-amber-400/20' : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'; ?> px-3 py-2 rounded-lg text-sm transition-all flex items-center gap-1.5">
@@ -233,6 +237,9 @@ if (!$isLoggedIn && $currentPage !== 'admin.php') {
                 <a href="admin.php?tab=products"
                     class="block px-3 py-2.5 rounded-lg text-base font-medium text-slate-200 hover:bg-slate-800 hover:text-amber-400">🌸
                     Products</a>
+                <a href="admin.php?tab=users"
+                    class="block px-3 py-2.5 rounded-lg text-base font-medium text-slate-200 hover:bg-slate-800 hover:text-amber-400">👥
+                    Users</a>
                 <?php if ($isMainAdmin): ?>
                     <a href="admin.php?tab=manage"
                         class="block px-3 py-2.5 rounded-lg text-base font-medium text-slate-200 hover:bg-slate-800 hover:text-amber-400">🛡️
