@@ -751,6 +751,103 @@ $categoryNames = [
     'custom-orders' => "Oh My Customisation's"
 ];
 
+// --- EXPORT PRODUCTS (CSV / JSON) ---
+if (isset($_GET['export']) && in_array($_GET['export'], ['csv', 'json'], true)) {
+    $exportType = $_GET['export'];
+    $dateStamp = date('Y-m-d');
+
+    if ($exportType === 'csv') {
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="omg_products_' . $dateStamp . '.csv"');
+        $out = fopen('php://output', 'w');
+        // UTF-8 BOM for proper symbol rendering in Excel (e.g. ₹)
+        fwrite($out, "\xEF\xBB\xBF");
+        fputcsv($out, [
+            'ID', 'SKU', 'Name', 'Slug', 'Category', 'Category Key',
+            'Price (INR)', 'Stock Quantity', 'Stock Status', 'Active Status',
+            'Featured', 'Bestseller', 'Description', 'Features',
+            'Main Image', 'Hover Image', 'Gallery Images', 'Created At'
+        ]);
+
+        foreach ($products as $p) {
+            $catKey = $p['category'] ?? '';
+            $catLabel = $categoryNames[$catKey] ?? $catKey;
+            $featuresArr = !empty($p['features']) ? json_decode($p['features'], true) : [];
+            $featuresText = is_array($featuresArr) ? implode(' | ', $featuresArr) : ($p['features'] ?? '');
+            $galleryArr = !empty($p['images']) ? json_decode($p['images'], true) : [];
+            $galleryText = is_array($galleryArr) ? implode(' | ', $galleryArr) : '';
+
+            fputcsv($out, [
+                $p['id'] ?? '',
+                $p['sku'] ?? '',
+                $p['name'] ?? '',
+                $p['slug'] ?? '',
+                $catLabel,
+                $catKey,
+                number_format((float)($p['price'] ?? 0), 2, '.', ''),
+                (int)($p['stock_quantity'] ?? 0),
+                $p['stock_status'] ?? 'in_stock',
+                ((int)($p['is_active'] ?? 1) === 1) ? 'Active' : 'Inactive',
+                !empty($p['is_featured']) ? 'Yes' : 'No',
+                !empty($p['is_bestseller']) ? 'Yes' : 'No',
+                $p['description'] ?? '',
+                $featuresText,
+                $p['image'] ?? '',
+                $p['hover_image'] ?? '',
+                $galleryText,
+                $p['created_at'] ?? ''
+            ]);
+        }
+        fclose($out);
+        exit();
+    }
+
+    if ($exportType === 'json') {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="omg_products_' . $dateStamp . '.json"');
+
+        $exportPayload = [];
+        foreach ($products as $p) {
+            $catKey = $p['category'] ?? '';
+            $featuresArr = !empty($p['features']) ? json_decode($p['features'], true) : [];
+            $galleryArr = !empty($p['images']) ? json_decode($p['images'], true) : [];
+
+            $exportPayload[] = [
+                'id' => $p['id'] ?? '',
+                'sku' => $p['sku'] ?? null,
+                'name' => $p['name'] ?? '',
+                'slug' => $p['slug'] ?? '',
+                'category' => $catKey,
+                'category_name' => $categoryNames[$catKey] ?? $catKey,
+                'price' => (float)($p['price'] ?? 0),
+                'stock_quantity' => (int)($p['stock_quantity'] ?? 0),
+                'stock_status' => $p['stock_status'] ?? 'in_stock',
+                'is_active' => ((int)($p['is_active'] ?? 1) === 1),
+                'is_featured' => !empty($p['is_featured']),
+                'is_bestseller' => !empty($p['is_bestseller']),
+                'description' => $p['description'] ?? '',
+                'features' => is_array($featuresArr) ? $featuresArr : [],
+                'image' => $p['image'] ?? '',
+                'hover_image' => $p['hover_image'] ?? null,
+                'images' => is_array($galleryArr) ? $galleryArr : [],
+                'created_at' => $p['created_at'] ?? null
+            ];
+        }
+
+        echo json_encode([
+            'exported_at' => date('c'),
+            'total_products' => count($exportPayload),
+            'products' => $exportPayload
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit();
+    }
+}
+
+$exportQuerySuffix = '';
+if (!empty($search)) $exportQuerySuffix .= '&search=' . urlencode($search);
+if (!empty($categoryFilter)) $exportQuerySuffix .= '&category=' . urlencode($categoryFilter);
+if (!empty($statusFilter)) $exportQuerySuffix .= '&status=' . urlencode($statusFilter);
+
 $pageTitle = "Product Catalog Management";
 require_once 'admin_header.php';
 ?>
@@ -761,12 +858,22 @@ require_once 'admin_header.php';
             <h1 class="text-2xl sm:text-3xl font-serif font-bold text-slate-900">Product Catalog</h1>
             <p class="text-slate-500 text-sm mt-1">Manage floral products, pricing, categories, inventory & badges.</p>
         </div>
-        <?php if ($is_main_admin): ?>
-            <button onclick="openAddModal()"
-                class="py-2.5 px-5 gold-gradient text-slate-950 font-bold rounded-xl text-sm shadow-md hover:shadow-lg transition-all flex items-center gap-2">
-                <span> + </span> Add New Product
-            </button>
-        <?php endif; ?>
+        <div class="flex flex-wrap items-center gap-2.5">
+            <a href="admin.php?tab=products&export=csv<?php echo $exportQuerySuffix; ?>"
+                class="py-2.5 px-4 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold rounded-xl text-xs shadow-2xs transition-all flex items-center gap-1.5">
+                <span>⬇️</span> Export CSV
+            </a>
+            <a href="admin.php?tab=products&export=json<?php echo $exportQuerySuffix; ?>"
+                class="py-2.5 px-4 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold rounded-xl text-xs shadow-2xs transition-all flex items-center gap-1.5">
+                <span>{ }</span> Export JSON
+            </a>
+            <?php if ($is_main_admin): ?>
+                <button onclick="openAddModal()"
+                    class="py-2.5 px-5 gold-gradient text-slate-950 font-bold rounded-xl text-sm shadow-md hover:shadow-lg transition-all flex items-center gap-2">
+                    <span> + </span> Add New Product
+                </button>
+            <?php endif; ?>
+        </div>
     </div>
 
     <!-- Feedback Alerts -->
