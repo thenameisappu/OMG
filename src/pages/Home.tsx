@@ -9,6 +9,7 @@ import { testimonialService } from '@/services/api';
 import { WishlistButton } from '@/components/common/WishlistButton';
 import { TeamShowcase } from '@/components/TeamShowcase';
 import { WorldOfBloomsReels } from '@/components/WorldOfBloomsReels';
+import { BestOfMomentsSection } from '@/components/moments/BestOfMomentsSection';
 import SEO from '@/components/common/SEO';
 
 // Local storage cache key for instant first paint without dummy flash
@@ -821,6 +822,9 @@ export default function Home() {
         autoAdvanceInterval={9000}
         viewAllLink="/products"
       />
+
+      {/* Best of Moments Section (Oh My Moment's landscape experience cards) */}
+      <BestOfMomentsSection />
 
       {/* 2. Featured Arrangements Section (Masterpiece Selection) */}
       <ProductSectionCarousel
