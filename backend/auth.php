@@ -47,6 +47,12 @@ switch ($action) {
     case 'reset_password':
         resetPassword($db, $data);
         break;
+    case 'guest_send_otp':
+        guestSendOtp($db, $data);
+        break;
+    case 'guest_verify_otp':
+        guestVerifyOtp($db, $data);
+        break;
     default:
         http_response_code(400);
         echo json_encode(["message" => "Invalid action."]);
@@ -174,25 +180,25 @@ function register($db, $data)
     }
 
     // Check if user already exists
-    $query = "SELECT id, is_verified FROM users WHERE email = :email";
+    $query = "SELECT id, is_verified, COALESCE(is_guest, 0) AS is_guest FROM users WHERE email = :email";
     $stmt = $db->prepare($query);
     $stmt->bindParam(":email", $email);
     $stmt->execute();
     $existing = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($existing) {
-        if ((int)$existing['is_verified'] === 1) {
+        if ((int)$existing['is_verified'] === 1 && (int)$existing['is_guest'] === 0) {
             http_response_code(400);
             echo json_encode(["message" => "User with this email already exists. Please log in."]);
             return;
         } else {
-            // Update unverified user with new password & fresh OTP
+            // Upgrade unverified user or guest checkout user to full registered account & send fresh OTP
             $uuid = $existing['id'];
             $password_hash = password_hash($password, PASSWORD_BCRYPT);
             $otp = sprintf("%06d", mt_rand(0, 999999));
             $expiry = date('Y-m-d H:i:s', strtotime('+10 minutes'));
 
-            $update = $db->prepare("UPDATE users SET password_hash = :hash, otp_code = :otp, otp_expiry = :expiry WHERE id = :id");
+            $update = $db->prepare("UPDATE users SET password_hash = :hash, is_guest = 0, is_verified = 0, otp_code = :otp, otp_expiry = :expiry WHERE id = :id");
             $update->execute([':hash' => $password_hash, ':otp' => $otp, ':expiry' => $expiry, ':id' => $uuid]);
 
             if (!empty($name)) {
@@ -275,13 +281,18 @@ function login($db, $data)
         return;
     }
 
-    $query = "SELECT id, email, password_hash, is_verified FROM users WHERE email = :email";
+    $query = "SELECT id, email, password_hash, is_verified, COALESCE(is_guest, 0) AS is_guest FROM users WHERE email = :email";
     $stmt = $db->prepare($query);
     $stmt->bindParam(":email", $email);
     $stmt->execute();
 
     if ($stmt->rowCount() > 0) {
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ((int)$row['is_guest'] === 1) {
+            http_response_code(400);
+            echo json_encode(["message" => "This email was registered via Guest Checkout without a password. Please use Sign Up to set a password, or use Guest Email OTP at checkout."]);
+            return;
+        }
         if (password_verify($password, $row['password_hash'])) {
             if ((int)$row['is_verified'] === 0) {
                 // Generate fresh OTP for unverified user
@@ -350,6 +361,7 @@ function login($db, $data)
                 "user" => [
                     "id" => $row['id'],
                     "email" => $row['email'],
+                    "is_guest" => ((int)$row['is_guest'] === 1),
                     "name" => $profile['name'] ?? null,
                     "phone" => $profile['phone'] ?? null,
                     "address" => $profile['address'] ?? null,
@@ -436,6 +448,7 @@ function verifyOtp($db, $data)
                     "user" => [
                         "id" => $row['id'],
                         "email" => $email,
+                        "is_guest" => false,
                         "name" => $profile['name'] ?? null,
                         "phone" => $profile['phone'] ?? null,
                         "address" => $profile['address'] ?? null,
@@ -735,7 +748,7 @@ function getUser($db)
 {
     $userId = authenticate(); // Validates session/Bearer token + single active session
     if ($userId) {
-        $query = "SELECT u.id, u.email, p.name, p.phone, p.address, p.city 
+        $query = "SELECT u.id, u.email, COALESCE(u.is_guest, 0) AS is_guest, p.name, p.phone, p.address, p.city 
                   FROM users u 
                   LEFT JOIN user_profiles p ON u.id = p.id 
                   WHERE u.id = :id AND u.is_verified = 1";
@@ -745,6 +758,7 @@ function getUser($db)
 
         if ($stmt->rowCount() > 0) {
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
+            $user['is_guest'] = ((int)($user['is_guest'] ?? 0) === 1);
             echo json_encode(["user" => $user]);
             return;
         }
@@ -752,4 +766,186 @@ function getUser($db)
 
     http_response_code(401);
     echo json_encode(["message" => "Unauthorized"]);
+}
+
+// ── 8. GUEST CHECKOUT ONE-TIME EMAIL OTP ────────────────────────────────────
+function guestSendOtp($db, $data)
+{
+    $email = strtolower(trim($data->email ?? ''));
+
+    // Bot Honeypot
+    if (!empty($data->website) || !empty($data->company_url) || !empty($data->address_bypass)) {
+        http_response_code(200);
+        echo json_encode([
+            "success" => true,
+            "message" => "A 6-digit verification code has been sent to your email.",
+            "email" => $email
+        ]);
+        return;
+    }
+
+    if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        http_response_code(400);
+        echo json_encode(["message" => "Please enter a valid email address."]);
+        return;
+    }
+
+    if (isDisposableEmail($email)) {
+        http_response_code(400);
+        echo json_encode(["message" => "Temporary or disposable email addresses are not permitted."]);
+        return;
+    }
+
+    if (!checkRateLimit($db, 'guest_otp', 5, 900)) {
+        http_response_code(429);
+        echo json_encode(["message" => "Too many verification attempts. Please wait 15 minutes before trying again."]);
+        return;
+    }
+
+    $cooldownKey = 'last_guest_otp_' . md5($email);
+    if (isset($_SESSION[$cooldownKey]) && (time() - $_SESSION[$cooldownKey]) < 60) {
+        $remaining = 60 - (time() - $_SESSION[$cooldownKey]);
+        http_response_code(429);
+        echo json_encode(["message" => "Please wait {$remaining} seconds before requesting another OTP."]);
+        return;
+    }
+
+    $otp = sprintf("%06d", mt_rand(0, 999999));
+    $expiry = date('Y-m-d H:i:s', strtotime('+10 minutes'));
+
+    // Check if email already exists in users
+    $checkStmt = $db->prepare("SELECT id, COALESCE(is_guest, 0) AS is_guest FROM users WHERE email = :email LIMIT 1");
+    $checkStmt->execute([':email' => $email]);
+    $existing = $checkStmt->fetch(PDO::FETCH_ASSOC);
+
+    if ($existing) {
+        $uuid = $existing['id'];
+        $upd = $db->prepare("UPDATE users SET otp_code = :otp, otp_expiry = :expiry WHERE id = :id");
+        $upd->execute([':otp' => $otp, ':expiry' => $expiry, ':id' => $uuid]);
+    } else {
+        $uuid = sprintf(
+            '%04x%04x-%04x-%04x-%04x-%04x%04x%04x',
+            mt_rand(0, 0xffff), mt_rand(0, 0xffff), mt_rand(0, 0xffff),
+            mt_rand(0, 0x0fff) | 0x4000, mt_rand(0, 0x3fff) | 0x8000,
+            mt_rand(0, 0xffff), mt_rand(0, 0xffff), mt_rand(0, 0xffff)
+        );
+        $randomHash = password_hash(bin2hex(random_bytes(16)), PASSWORD_BCRYPT);
+        $ins = $db->prepare(
+            "INSERT INTO users (id, email, password_hash, is_verified, is_guest, otp_code, otp_expiry)
+             VALUES (:id, :email, :hash, 0, 1, :otp, :expiry)"
+        );
+        if (!$ins->execute([
+            ':id' => $uuid,
+            ':email' => $email,
+            ':hash' => $randomHash,
+            ':otp' => $otp,
+            ':expiry' => $expiry
+        ])) {
+            http_response_code(500);
+            echo json_encode(["message" => "Unable to initialize guest checkout. Please try again."]);
+            return;
+        }
+
+        $profStmt = $db->prepare("INSERT IGNORE INTO user_profiles (id, name) VALUES (:id, NULL)");
+        $profStmt->execute([':id' => $uuid]);
+    }
+
+    $_SESSION[$cooldownKey] = time();
+    $userName = explode('@', $email)[0];
+    $htmlBody = buildEmailVerificationTemplate($userName, $otp);
+    $mailSent = sendEmail($email, "Your Checkout Verification Code - OH MY GUDNESS", $htmlBody);
+
+    if (!$mailSent && getenv('APP_ENV') !== 'development') {
+        http_response_code(500);
+        echo json_encode(["message" => "Could not send verification email right now. Please try again or use Sign In."]);
+        return;
+    }
+
+    $response = [
+        "success" => true,
+        "message" => "A 6-digit verification code has been sent to your email.",
+        "email" => $email
+    ];
+    if (getenv('APP_ENV') === 'development') $response['dev_otp'] = $otp;
+    echo json_encode($response);
+}
+
+function guestVerifyOtp($db, $data)
+{
+    $email = strtolower(trim($data->email ?? ''));
+    $otp = trim($data->otp ?? '');
+
+    if (empty($email) || empty($otp)) {
+        http_response_code(400);
+        echo json_encode(["message" => "Email and 6-digit OTP are required."]);
+        return;
+    }
+
+    $stmt = $db->prepare("SELECT id, email, otp_code, otp_expiry, COALESCE(is_guest, 0) AS is_guest FROM users WHERE email = :email LIMIT 1");
+    $stmt->execute([':email' => $email]);
+
+    if ($stmt->rowCount() === 0) {
+        http_response_code(404);
+        echo json_encode(["message" => "Guest verification request not found. Please request a new OTP."]);
+        return;
+    }
+
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    $now = date('Y-m-d H:i:s');
+
+    if (empty($row['otp_code']) || $row['otp_code'] !== $otp || $row['otp_expiry'] < $now) {
+        http_response_code(400);
+        echo json_encode(["message" => "Invalid or expired OTP code. Please check your email and try again."]);
+        return;
+    }
+
+    $sessionToken = bin2hex(random_bytes(32));
+    $expiresAt = date('Y-m-d H:i:s', time() + 3600);
+
+    $invalidateStmt = $db->prepare(
+        "UPDATE user_sessions SET status = 'invalidated'
+         WHERE user_id = :uid AND status = 'active'"
+    );
+    $invalidateStmt->execute([':uid' => $row['id']]);
+
+    $insertSession = $db->prepare(
+        "INSERT INTO user_sessions (user_id, session_token, status, expires_at)
+         VALUES (:uid, :tok, 'active', :exp)"
+    );
+    $insertSession->execute([
+        ':uid' => $row['id'],
+        ':tok' => $sessionToken,
+        ':exp' => $expiresAt
+    ]);
+
+    $upd = $db->prepare(
+        "UPDATE users
+         SET is_verified = 1, current_session_id = :st, otp_code = NULL, otp_expiry = NULL
+         WHERE id = :id"
+    );
+    $upd->execute([':st' => $sessionToken, ':id' => $row['id']]);
+
+    session_regenerate_id(true);
+    $_SESSION['user_id'] = $row['id'];
+    $_SESSION['session_token'] = $sessionToken;
+    $_SESSION['user_last_activity'] = time();
+
+    $profStmt = $db->prepare("SELECT name, phone, address, city FROM user_profiles WHERE id = :id LIMIT 1");
+    $profStmt->execute([':id' => $row['id']]);
+    $profile = $profStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+    echo json_encode([
+        "success" => true,
+        "message" => "Email verified! Proceeding to checkout.",
+        "token" => $sessionToken,
+        "user" => [
+            "id" => $row['id'],
+            "email" => $email,
+            "is_guest" => ((int)$row['is_guest'] === 1),
+            "name" => $profile['name'] ?? null,
+            "phone" => $profile['phone'] ?? null,
+            "address" => $profile['address'] ?? null,
+            "city" => $profile['city'] ?? null
+        ]
+    ]);
 }

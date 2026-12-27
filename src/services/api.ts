@@ -165,6 +165,17 @@ export const authService = {
         const response = await api.post('/auth.php?action=resend_otp', { email });
         return response.data;
     },
+    guestSendOtp: async (email: string, website?: string): Promise<any> => {
+        const response = await api.post('/auth.php?action=guest_send_otp', { email, website });
+        return response.data;
+    },
+    guestVerifyOtp: async (email: string, otp: string): Promise<any> => {
+        const response = await api.post('/auth.php?action=guest_verify_otp', { email, otp });
+        if (response.data.token) {
+            tokenStorage.set(response.data.token);
+        }
+        return response.data;
+    },
     forgotPassword: async (email: string, website?: string): Promise<any> => {
         const response = await api.post('/auth.php?action=forgot_password', { email, website });
         return response.data;

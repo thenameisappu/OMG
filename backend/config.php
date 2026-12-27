@@ -385,6 +385,7 @@ function ensureAuthTablesExist($db)
             `email` VARCHAR(191) UNIQUE NOT NULL,
             `password_hash` VARCHAR(255) NOT NULL,
             `is_verified` TINYINT(1) DEFAULT 0,
+            `is_guest` TINYINT(1) NOT NULL DEFAULT 0,
             `otp_code` VARCHAR(6),
             `otp_expiry` DATETIME,
             `current_session_id` VARCHAR(255) NULL,
@@ -408,6 +409,9 @@ function ensureAuthTablesExist($db)
             $userCols = $db->query("SHOW COLUMNS FROM `users`")->fetchAll(PDO::FETCH_COLUMN);
             if (!in_array('current_session_id', $userCols)) {
                 @$db->exec("ALTER TABLE `users` ADD COLUMN `current_session_id` VARCHAR(255) NULL");
+            }
+            if (!in_array('is_guest', $userCols)) {
+                @$db->exec("ALTER TABLE `users` ADD COLUMN `is_guest` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_verified`");
             }
         } catch (Exception $alterEx) {
             error_log("Notice in ALTER TABLE users: " . $alterEx->getMessage());

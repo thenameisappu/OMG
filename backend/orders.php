@@ -648,6 +648,27 @@ function createOrder($db, $userId, $data)
 
         $stmt->execute();
 
+        // Sync empty user_profiles fields (useful when guest verifies with email-only OTP then fills Checkout details)
+        try {
+            $profSync = $db->prepare(
+                "INSERT INTO user_profiles (id, name, phone, address, city)
+                 VALUES (:uid, :name, :phone, :addr, :city)
+                 ON DUPLICATE KEY UPDATE
+                     name = IF(name IS NULL OR name = '', VALUES(name), name),
+                     phone = IF(phone IS NULL OR phone = '', VALUES(phone), phone),
+                     address = IF(address IS NULL OR address = '', VALUES(address), address)"
+            );
+            $profSync->execute([
+                ':uid' => $userId,
+                ':name' => trim((string)($data->customer_name ?? '')),
+                ':phone' => trim((string)($data->customer_phone ?? '')),
+                ':addr' => $finalAddress,
+                ':city' => 'Bangalore',
+            ]);
+        } catch (Exception $profEx) {
+            error_log("Profile sync notice on createOrder: " . $profEx->getMessage());
+        }
+
         // Create Order Items (Stock will be deducted atomically ONLY upon successful payment)
         foreach ($data->items as $item) {
             $itemQuery = "INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (:order_id, :product_id, :quantity, :unit_price)";
@@ -1117,6 +1138,27 @@ function cancelOrder($db, $userId, $orderId)
         $stmt->bindParam(":id", $orderId);
         $stmt->bindParam(":user_id", $userId);
         $stmt->execute();
+
+        // Sync empty user_profiles fields (useful when guest verifies with email-only OTP then fills Checkout details)
+        try {
+            $profSync = $db->prepare(
+                "INSERT INTO user_profiles (id, name, phone, address, city)
+                 VALUES (:uid, :name, :phone, :addr, :city)
+                 ON DUPLICATE KEY UPDATE
+                     name = IF(name IS NULL OR name = '', VALUES(name), name),
+                     phone = IF(phone IS NULL OR phone = '', VALUES(phone), phone),
+                     address = IF(address IS NULL OR address = '', VALUES(address), address)"
+            );
+            $profSync->execute([
+                ':uid' => $userId,
+                ':name' => trim((string)($data->customer_name ?? '')),
+                ':phone' => trim((string)($data->customer_phone ?? '')),
+                ':addr' => $finalAddress,
+                ':city' => 'Bangalore',
+            ]);
+        } catch (Exception $profEx) {
+            error_log("Profile sync notice on createOrder: " . $profEx->getMessage());
+        }
 
         $order = $stmt->fetch(PDO::FETCH_ASSOC);
 

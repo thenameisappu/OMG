@@ -1,13 +1,25 @@
 import { formatINR } from "@/lib/currency";
-import { Link } from 'react-router-dom';
-import { Trash2, Minus, Plus, ShoppingBag, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Trash2, Minus, Plus, ShoppingBag, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useCart } from '@/contexts/CartContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { CheckoutAuthModal } from '@/components/auth/CheckoutAuthModal';
 import { useState } from 'react';
 
 export default function Cart() {
+  const navigate = useNavigate();
   const { cart, removeFromCart, updateQuantity, cartTotal } = useCart();
+  const { isAuthenticated } = useAuth();
+  const [showAuthModal, setShowAuthModal] = useState(false);
+
+  const handleProceedToCheckout = () => {
+    if (isAuthenticated) {
+      navigate('/checkout');
+    } else {
+      setShowAuthModal(true);
+    }
+  };
 
 
   if (cart.length === 0) {
@@ -136,16 +148,28 @@ export default function Cart() {
                 </span>
               </div>
 
-              <Link to="/checkout">
-                <Button variant="secondary" className="w-full h-14 text-base font-bold rounded-full mb-6 shadow-xl gold-glow hover-lift">
-                  Proceed to Checkout →
-                </Button>
-              </Link>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={handleProceedToCheckout}
+                className="w-full h-14 text-base font-bold rounded-full mb-6 shadow-xl gold-glow hover-lift"
+              >
+                Proceed to Checkout →
+              </Button>
 
             </div>
           </div>
         </div>
       </div>
+
+      <CheckoutAuthModal
+        open={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        onVerified={() => {
+          setShowAuthModal(false);
+          navigate('/checkout');
+        }}
+      />
     </div>
   );
 }

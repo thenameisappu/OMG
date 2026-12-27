@@ -5,6 +5,7 @@ import { authService, profileService, tokenStorage } from '@/services/api';
 interface User {
   id: string;
   email: string;
+  is_guest?: boolean;
   name?: string;
   phone?: string;
   address?: string;
@@ -19,6 +20,8 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   verifyOtp: (email: string, otp: string) => Promise<void>;
   resendOtp: (email: string) => Promise<void>;
+  guestSendOtp: (email: string, website?: string) => Promise<any>;
+  guestVerifyOtp: (email: string, otp: string) => Promise<User>;
   refreshUser: () => Promise<void>;
   isAuthenticated: boolean;
 }
@@ -182,6 +185,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const fetchedUser: User = {
           id: String(data.user.id),
           email: data.user.email,
+          is_guest: Boolean(data.user.is_guest),
           name: data.user.name || '',
           phone: data.user.phone || '',
           address: data.user.address || '',
@@ -272,6 +276,81 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const guestSendOtp = async (email: string, website?: string) => {
+    try {
+      const res = await authService.guestSendOtp(email, website);
+      toast({
+        title: 'Verification Code Sent ✨',
+        description: `A 6-digit OTP code has been sent to ${email}.`,
+      });
+      return res;
+    } catch (error: any) {
+      toast({
+        title: 'Could not send OTP',
+        description: error.response?.data?.message || 'Please check your email address and try again.',
+        variant: 'destructive',
+      });
+      throw error;
+    }
+  };
+
+  const guestVerifyOtp = async (email: string, otp: string): Promise<User> => {
+    loginInProgressRef.current = true;
+    setLoginInProgress(true);
+    try {
+      tokenStorage.remove();
+      const res = await authService.guestVerifyOtp(email, otp);
+      const tokenToSave = res?.token;
+      if (!tokenToSave) {
+        throw new Error(res?.message || 'Verification failed. Please try again.');
+      }
+      tokenStorage.set(tokenToSave);
+
+      let authenticatedUser: User | null = null;
+      if (res?.user?.id) {
+        authenticatedUser = {
+          id: String(res.user.id),
+          email: res.user.email,
+          is_guest: Boolean(res.user.is_guest),
+          name: res.user.name || '',
+          phone: res.user.phone || '',
+          address: res.user.address || '',
+          city: res.user.city || '',
+        };
+        setUser(authenticatedUser);
+      } else {
+        authenticatedUser = await checkAuth(tokenToSave);
+      }
+
+      if (!authenticatedUser || !authenticatedUser.id) {
+        setUser(null);
+        tokenStorage.remove();
+        throw new Error('Verification succeeded but session could not be established.');
+      }
+
+      loginInProgressRef.current = false;
+      setLoginInProgress(false);
+      sessionStorage.setItem('omg_last_activity_time', Date.now().toString());
+
+      toast({
+        title: 'Email Verified! ✨',
+        description: 'You can now continue shopping and complete checkout.',
+      });
+      return authenticatedUser;
+    } catch (error: any) {
+      loginInProgressRef.current = false;
+      setLoginInProgress(false);
+      setUser(null);
+      tokenStorage.remove();
+      toast({
+        title: 'Verification Failed',
+        description: error.response?.data?.message || error.message || 'Invalid or expired OTP',
+        variant: 'destructive',
+      });
+      throw error;
+    }
+  };
+
   const signIn = async (email: string, password: string) => {
     loginInProgressRef.current = true;
     setLoginInProgress(true);
@@ -297,6 +376,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         authenticatedUser = {
           id: String(res.user.id),
           email: res.user.email,
+          is_guest: Boolean(res.user.is_guest),
           name: res.user.name || '',
           phone: res.user.phone || '',
           address: res.user.address || '',
@@ -376,6 +456,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signOut,
     verifyOtp,
     resendOtp,
+    guestSendOtp,
+    guestVerifyOtp,
     refreshUser: checkAuth,
     isAuthenticated: !!user,
   };

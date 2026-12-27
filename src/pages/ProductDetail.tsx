@@ -32,6 +32,7 @@ import { useToast } from '@/hooks/use-toast';
 import { getProductBySlug } from '@/db/api';
 import { productService, surpriseService } from '@/services/api';
 import { WishlistButton } from '@/components/common/WishlistButton';
+import { CheckoutAuthModal } from '@/components/auth/CheckoutAuthModal';
 import SEO from '@/components/common/SEO';
 
 
@@ -51,6 +52,7 @@ export default function ProductDetail() {
   const { addToCart } = useCart();
   const { isAuthenticated } = useAuth();
   const { toast } = useToast();
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [activeImage, setActiveImage] = useState(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
@@ -185,7 +187,11 @@ export default function ProductDetail() {
 
   const handleBuyNow = () => {
     addToCart(product, quantity);
-    navigate('/checkout');
+    if (isAuthenticated) {
+      navigate('/checkout');
+    } else {
+      setShowAuthModal(true);
+    }
   };
 
   // Helper to extract gallery image URLs
@@ -678,6 +684,14 @@ export default function ProductDetail() {
           />
         </div>
       )}
+      <CheckoutAuthModal
+        open={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        onVerified={() => {
+          setShowAuthModal(false);
+          navigate('/checkout');
+        }}
+      />
     </div>
   );
 }

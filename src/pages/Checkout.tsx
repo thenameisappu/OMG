@@ -1,7 +1,7 @@
 import { formatINR } from "@/lib/currency";
 import { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Truck,
   Calendar,
@@ -13,7 +13,9 @@ import {
   ShieldCheck,
   Lock,
   Loader2,
-  Check
+  Check,
+  KeyRound,
+  ShoppingBag
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,6 +27,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { useAuth } from '@/contexts/AuthContext';
 import { orderService } from '@/services/api';
 import { useToast } from '@/hooks/use-toast';
+import { CheckoutAuthModal } from '@/components/auth/CheckoutAuthModal';
 import { load } from '@cashfreepayments/cashfree-js';
 
 export default function Checkout() {
@@ -34,6 +37,7 @@ export default function Checkout() {
   const { user, loading, isAuthenticated } = useAuth();
   const { toast } = useToast();
   const [isSuccess, setIsSuccess] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paymentStep, setPaymentStep] = useState<string>('');
   const [orderId, setOrderId] = useState<string | null>(null);
@@ -109,25 +113,22 @@ export default function Checkout() {
   const deliveryOption = form.watch('deliveryOption');
   const selectedDeliveryDate = form.watch('deliveryDate');
 
-  // Redirect if not authenticated
+  // Open Guest OTP / Login popup automatically if visitor is not authenticated
   useEffect(() => {
-    if (!loading && !isAuthenticated) {
-      toast({
-        title: "Authentication Required",
-        description: "Please login to complete your purchase",
-        variant: "destructive",
-      });
-      navigate('/login', { state: { from: '/checkout' } });
+    if (!loading && !isAuthenticated && !isVerifyingRedirect && !isSuccess) {
+      setShowAuthModal(true);
+    } else if (isAuthenticated) {
+      setShowAuthModal(false);
     }
-  }, [loading, isAuthenticated, navigate, toast]);
+  }, [loading, isAuthenticated, isVerifyingRedirect, isSuccess]);
 
-  // Update form defaults when user data loads
+  // Update form defaults when user data loads (pre-fill verified email & any saved profile info)
   useEffect(() => {
     if (user) {
-      form.setValue('name', user.name || '');
-      form.setValue('email', user.email || '');
-      form.setValue('phone', user.phone || '');
-      form.setValue('address', user.address || '');
+      if (user.name && !form.getValues('name')) form.setValue('name', user.name);
+      if (user.email) form.setValue('email', user.email);
+      if (user.phone && !form.getValues('phone')) form.setValue('phone', user.phone);
+      if (user.address && !form.getValues('address')) form.setValue('address', user.address);
       form.setValue('city', 'Bengaluru');
     }
   }, [user, form]);
@@ -554,14 +555,57 @@ export default function Checkout() {
     );
   }
 
+  if (!isAuthenticated) {
+    return (
+      <div className="container py-24 text-center max-w-md mx-auto">
+        <div className="inline-flex h-20 w-20 items-center justify-center rounded-full bg-secondary/15 border border-secondary/30 text-secondary mb-6 gold-glow">
+          <KeyRound className="h-9 w-9" />
+        </div>
+        <h2 className="text-3xl font-bold text-primary font-serif-luxury italic mb-3">Quick Verification Required</h2>
+        <p className="text-sm text-muted-foreground mb-8 leading-relaxed">
+          Verify your email with a one-time 6-digit OTP to continue as a guest, or sign in to your OMG account.
+        </p>
+        <div className="space-y-3">
+          <Button
+            onClick={() => setShowAuthModal(true)}
+            variant="secondary"
+            className="w-full rounded-full h-12 font-bold shadow-lg gold-glow"
+          >
+            Checkout with Email OTP / Login
+          </Button>
+          <Button
+            onClick={() => navigate('/products')}
+            variant="outline"
+            className="w-full rounded-full h-12"
+          >
+            Continue Shopping
+          </Button>
+        </div>
+        <CheckoutAuthModal
+          open={showAuthModal}
+          onClose={() => setShowAuthModal(false)}
+          onVerified={() => setShowAuthModal(false)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="bg-background min-h-screen py-8 sm:py-12 md:py-16">
       <div className="container">
-        <div className="flex items-center gap-3 sm:gap-4 mb-6 sm:mb-10">
-          <Button variant="ghost" size="icon" onClick={() => navigate('/cart')}>
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-primary font-serif-luxury italic">Secured Checkout</h1>
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-6 sm:mb-10">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <Button variant="ghost" size="icon" onClick={() => navigate('/cart')}>
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-primary font-serif-luxury italic">Secured Checkout</h1>
+          </div>
+          <Link
+            to="/products"
+            className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-secondary hover:text-primary transition-colors"
+          >
+            <ShoppingBag className="h-4 w-4" /> Continue Shopping
+          </Link>
         </div>
 
         <Form {...form}>
@@ -591,7 +635,14 @@ export default function Checkout() {
                     name="email"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Email Address</FormLabel>
+                        <FormLabel className="flex items-center gap-2">
+                          <span>Email Address</span>
+                          {user?.email && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                              <CheckCircle2 className="h-3 w-3" /> {user?.is_guest ? 'Guest OTP Verified' : 'Verified'}
+                            </span>
+                          )}
+                        </FormLabel>
                         <FormControl><Input placeholder="Enter your email" type="email" {...field} className="h-12" required /></FormControl>
                         <FormMessage />
                       </FormItem>

@@ -126,6 +126,10 @@ if ($statusFilter === 'verified') {
     $whereClauses[] = "u.is_verified = 1";
 } elseif ($statusFilter === 'unverified') {
     $whereClauses[] = "COALESCE(u.is_verified, 0) = 0";
+} elseif ($statusFilter === 'guest') {
+    $whereClauses[] = "COALESCE(u.is_guest, 0) = 1";
+} elseif ($statusFilter === 'registered') {
+    $whereClauses[] = "COALESCE(u.is_guest, 0) = 0";
 }
 
 $whereSql = implode(' AND ', $whereClauses);
@@ -151,6 +155,7 @@ $usersQuery = "
         u.id,
         u.email,
         COALESCE(u.is_verified, 0) AS is_verified,
+        COALESCE(u.is_guest, 0) AS is_guest,
         u.created_at,
         up.name,
         up.phone,
@@ -186,11 +191,12 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="omg_registered_users_' . date('Y-m-d') . '.csv"');
     $out = fopen('php://output', 'w');
-    fputcsv($out, ['Name', 'Email', 'Phone', 'City', 'Verification Status', 'Total Orders', 'Active/Past Subscriptions', 'Signed Up At']);
+    fputcsv($out, ['Name', 'Email', 'Account Type', 'Phone', 'City', 'Verification Status', 'Total Orders', 'Active/Past Subscriptions', 'Signed Up At']);
     foreach ($usersList as $u) {
         fputcsv($out, [
             !empty($u['name']) ? $u['name'] : 'N/A',
             $u['email'],
+            ((int)($u['is_guest'] ?? 0) === 1) ? 'Guest (OTP)' : 'Registered',
             $u['phone'] ?? '',
             $u['city'] ?? '',
             ((int)$u['is_verified'] === 1) ? 'Verified' : 'Pending OTP',
@@ -209,6 +215,7 @@ $statsRow = $db->query("
         COUNT(*) AS total_users,
         SUM(CASE WHEN is_verified = 1 THEN 1 ELSE 0 END) AS verified_users,
         SUM(CASE WHEN COALESCE(is_verified, 0) = 0 THEN 1 ELSE 0 END) AS unverified_users,
+        SUM(CASE WHEN COALESCE(is_guest, 0) = 1 THEN 1 ELSE 0 END) AS guest_users,
         SUM(CASE WHEN created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) THEN 1 ELSE 0 END) AS new_30_days
     FROM users
 ")->fetch(PDO::FETCH_ASSOC);
@@ -216,6 +223,7 @@ $statsRow = $db->query("
 $totalUsers = (int)($statsRow['total_users'] ?? 0);
 $verifiedUsers = (int)($statsRow['verified_users'] ?? 0);
 $unverifiedUsers = (int)($statsRow['unverified_users'] ?? 0);
+$guestUsers = (int)($statsRow['guest_users'] ?? 0);
 $new30Days = (int)($statsRow['new_30_days'] ?? 0);
 
 $pageTitle = "Registered Users";
@@ -261,7 +269,7 @@ require_once 'admin_header.php';
     <?php endif; ?>
 
     <!-- Quick Stats Cards -->
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-4">
         <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
             <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Users</span>
             <p class="text-2xl font-bold text-slate-900 mt-1"><?php echo number_format($totalUsers); ?></p>
@@ -269,6 +277,10 @@ require_once 'admin_header.php';
         <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
             <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Verified Accounts</span>
             <p class="text-2xl font-bold text-emerald-600 mt-1"><?php echo number_format($verifiedUsers); ?></p>
+        </div>
+        <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Guest OTP Users</span>
+            <p class="text-2xl font-bold text-purple-600 mt-1"><?php echo number_format($guestUsers); ?></p>
         </div>
         <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
             <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Pending OTP</span>
@@ -289,9 +301,11 @@ require_once 'admin_header.php';
                 class="px-4 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 outline-none w-full sm:w-72">
             <select name="status"
                 class="px-4 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-amber-500 outline-none bg-white">
-                <option value="">All Statuses</option>
+                <option value="">All Users</option>
                 <option value="verified" <?php echo $statusFilter === 'verified' ? 'selected' : ''; ?>>Verified Only</option>
                 <option value="unverified" <?php echo $statusFilter === 'unverified' ? 'selected' : ''; ?>>Pending Verification</option>
+                <option value="registered" <?php echo $statusFilter === 'registered' ? 'selected' : ''; ?>>Registered Accounts</option>
+                <option value="guest" <?php echo $statusFilter === 'guest' ? 'selected' : ''; ?>>Guest OTP Only</option>
             </select>
             <button type="submit"
                 class="py-2 px-4 bg-slate-900 text-white font-semibold rounded-xl text-sm hover:bg-slate-800 transition-colors">Filter</button>
@@ -339,6 +353,7 @@ require_once 'admin_header.php';
                             $initialSource = $displayName !== '' ? $displayName : $u['email'];
                             $initial = strtoupper(substr($initialSource, 0, 1));
                             $isVerified = ((int)$u['is_verified'] === 1);
+                            $isGuest = ((int)($u['is_guest'] ?? 0) === 1);
                         ?>
                         <tr class="hover:bg-slate-50/80 transition-colors">
                             <?php if ($isMainAdminAction): ?>
@@ -387,17 +402,28 @@ require_once 'admin_header.php';
                                 <?php endif; ?>
                             </td>
                             <td class="py-3.5 px-4 align-middle text-xs">
-                                <?php if ($isVerified): ?>
-                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                        Verified
-                                    </span>
-                                <?php else: ?>
-                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                                        Pending OTP
-                                    </span>
-                                <?php endif; ?>
+                                <div class="flex flex-col gap-1 items-start">
+                                    <?php if ($isVerified): ?>
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                            Verified
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                                            Pending OTP
+                                        </span>
+                                    <?php endif; ?>
+                                    <?php if ($isGuest): ?>
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-50 text-purple-700 border border-purple-200">
+                                            Guest OTP
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200">
+                                            Signed Up
+                                        </span>
+                                    <?php endif; ?>
+                                </div>
                             </td>
                             <td class="py-3.5 px-4 align-middle text-xs">
                                 <div class="flex flex-wrap gap-1.5">
