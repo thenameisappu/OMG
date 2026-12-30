@@ -339,7 +339,7 @@ export const testimonialService = {
 export const subscriptionService = {
     getPlans: async (): Promise<any[]> => {
         try {
-            const response = await api.get('/subscriptions.php?action=get_plans');
+            const response = await api.get(`/subscriptions.php?action=get_plans&_t=${Date.now()}`);
             return response.data?.plans || [];
         } catch {
             return [];

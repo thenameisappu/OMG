@@ -7,14 +7,7 @@
 require_once 'config.php';
 
 header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
-
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit;
-}
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
 $action = $_GET['action'] ?? '';
 
@@ -87,20 +80,9 @@ function ensureSubscriptionTables($pdo) {
 // Helper: get authenticated user from Bearer token
 // ─────────────────────────────────────────────────────────────
 function getAuthUser($pdo) {
-    $headers = getallheaders();
-    $authHeader = $headers['Authorization'] ?? $headers['authorization'] ?? '';
-    if (!$authHeader || !str_starts_with($authHeader, 'Bearer ')) return null;
-    $token = trim(substr($authHeader, 7));
-    if (!$token) return null;
-
-    // Decode JWT payload (no signature verify — using same pattern as rest of codebase)
-    $parts = explode('.', $token);
-    if (count($parts) < 2) return null;
-    $payload = json_decode(base64_decode(strtr($parts[1], '-_', '+/')), true);
-    if (!isset($payload['user_id'])) return null;
-
+    $userId = authenticate();
     $stmt = $pdo->prepare("SELECT id, email FROM users WHERE id = ?");
-    $stmt->execute([$payload['user_id']]);
+    $stmt->execute([$userId]);
     return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
 }
 
@@ -121,12 +103,16 @@ function generateUUID() {
 // Main dispatch
 // ─────────────────────────────────────────────────────────────
 try {
-    $pdo = getDBConnection();
+    $database = new Database();
+    $pdo = $database->getConnection();
+    if (!$pdo) {
+        throw new Exception('Database connection failed.');
+    }
     ensureSubscriptionTables($pdo);
 
     // ── GET /subscriptions.php?action=get_plans ──────────────
     if ($action === 'get_plans' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-        $stmt = $pdo->query("SELECT * FROM subscription_plans WHERE is_active = 1 ORDER BY display_order ASC");
+        $stmt = $pdo->query("SELECT * FROM subscription_plans WHERE is_active = 1 ORDER BY display_order ASC, id ASC");
         $plans = $stmt->fetchAll(PDO::FETCH_ASSOC);
         foreach ($plans as &$p) {
             if ($p['features']) {
@@ -138,10 +124,13 @@ try {
             } else {
                 $p['features_list'] = [];
             }
+            $p['id'] = (int)$p['id'];
+            $p['deliveries_per_year'] = (int)$p['deliveries_per_year'];
             $p['price_per_delivery'] = (float)$p['price_per_delivery'];
             $p['total_price'] = (float)$p['total_price'];
             $p['savings_percent'] = (int)$p['savings_percent'];
             $p['is_popular'] = (bool)$p['is_popular'];
+            $p['is_active'] = (int)$p['is_active'];
         }
         echo json_encode(['success' => true, 'plans' => $plans]);
         exit;
@@ -266,7 +255,7 @@ try {
     http_response_code(400);
     echo json_encode(['success' => false, 'error' => 'Unknown action: ' . $action]);
 
-} catch (Exception $e) {
+} catch (\Throwable $e) {
     http_response_code(500);
     echo json_encode(['success' => false, 'error' => 'Server error: ' . $e->getMessage()]);
 }

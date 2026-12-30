@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Sparkles, Calendar, Gift, Heart, Star, Check, ArrowRight,
@@ -9,10 +9,13 @@ import { cn } from '@/lib/utils';
 import { formatINR } from '@/lib/currency';
 import { useCart } from '@/contexts/CartContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { useOnNetworkRestored } from '@/contexts/NetworkContext';
 import { useToast } from '@/hooks/use-toast';
 import { subscriptionService } from '@/services/api';
 
-// ─── Static plan data (also fetched from API) ────────────────
+const SUBSCRIPTION_PLANS_CACHE_KEY = 'omg_subscription_plans_cache_v1';
+
+// ─── Static plan data (fallback if API unavailable) ──────────
 const DEFAULT_PLANS = [
   {
     id: 1,
@@ -133,63 +136,93 @@ const FAQ_DATA = [
   },
 ];
 
+const THEME_PALETTE = [
+  { color: 'from-emerald-400 to-teal-500', lightColor: 'bg-emerald-50', borderColor: 'border-emerald-200', accentColor: 'text-emerald-600' },
+  { color: 'from-amber-400 to-orange-500', lightColor: 'bg-amber-50', borderColor: 'border-amber-300', accentColor: 'text-amber-600' },
+  { color: 'from-rose-400 to-pink-600', lightColor: 'bg-rose-50', borderColor: 'border-rose-200', accentColor: 'text-rose-600' },
+  { color: 'from-purple-400 to-indigo-500', lightColor: 'bg-purple-50', borderColor: 'border-purple-200', accentColor: 'text-purple-600' },
+];
+
+const mapBackendPlans = (data: any[]) =>
+  data.map((bp: any, idx: number) => {
+    const defaultPlan = DEFAULT_PLANS.find((dp) => dp.slug === bp.slug);
+    const theme = defaultPlan || THEME_PALETTE[idx % THEME_PALETTE.length];
+    return {
+      id: bp.id,
+      name: bp.name,
+      slug: bp.slug,
+      tagline: bp.tagline || (defaultPlan?.tagline ?? ''),
+      description: bp.description || '',
+      frequency: bp.frequency,
+      deliveries_per_year: parseInt(bp.deliveries_per_year) || 12,
+      price_per_delivery: parseFloat(bp.price_per_delivery) || 0,
+      total_price: parseFloat(bp.total_price) || 0,
+      savings_percent: parseInt(bp.savings_percent) || 0,
+      is_popular: Boolean(bp.is_popular),
+      features_list: Array.isArray(bp.features_list) ? bp.features_list : (defaultPlan?.features_list ?? []),
+      badge: bp.is_popular
+        ? 'Most Popular'
+        : (defaultPlan?.badge && defaultPlan.badge !== 'Most Popular' ? defaultPlan.badge : null),
+      color: theme.color,
+      lightColor: theme.lightColor,
+      borderColor: theme.borderColor,
+      accentColor: theme.accentColor,
+      image: bp.image || defaultPlan?.image || 'https://images.unsplash.com/photo-1561181286-d3fee7d55364?auto=format&fit=crop&w=600&q=80',
+    };
+  });
+
+const readCachedPlans = () => {
+  try {
+    const raw = localStorage.getItem(SUBSCRIPTION_PLANS_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch { /* ignore invalid cache */ }
+  return DEFAULT_PLANS;
+};
+
 export default function Subscriptions() {
   const { user } = useAuth();
   const { addToCart } = useCart();
   const { toast } = useToast();
   const navigate = useNavigate();
 
-  const [plans, setPlans] = useState(DEFAULT_PLANS);
-  const [selectedPlan, setSelectedPlan] = useState<typeof DEFAULT_PLANS[0]>(DEFAULT_PLANS[1]); // Quarterly pre-selected
+  const initialPlans = readCachedPlans();
+  const [plans, setPlans] = useState(initialPlans);
+  const [selectedPlan, setSelectedPlan] = useState<any>(
+    () => initialPlans.find((p: any) => p.is_popular) || initialPlans[1] || initialPlans[0]
+  );
   const [occasionType, setOccasionType] = useState('Birthday');
   const [occasionDate, setOccasionDate] = useState('');
   const [recipientName, setRecipientName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
-  // Fetch plans from backend
-  useEffect(() => {
+  const fetchPlans = useCallback(() => {
     subscriptionService.getPlans().then((data) => {
       if (data && data.length > 0) {
-        const themePalette = [
-          { color: 'from-emerald-400 to-teal-500', lightColor: 'bg-emerald-50', borderColor: 'border-emerald-200', accentColor: 'text-emerald-600' },
-          { color: 'from-amber-400 to-orange-500', lightColor: 'bg-amber-50', borderColor: 'border-amber-300', accentColor: 'text-amber-600' },
-          { color: 'from-rose-400 to-pink-600', lightColor: 'bg-rose-50', borderColor: 'border-rose-200', accentColor: 'text-rose-600' },
-          { color: 'from-purple-400 to-indigo-500', lightColor: 'bg-purple-50', borderColor: 'border-purple-200', accentColor: 'text-purple-600' },
-        ];
-
-        const merged = data.map((bp: any, idx: number) => {
-          const defaultPlan = DEFAULT_PLANS.find((dp) => dp.slug === bp.slug);
-          const theme = defaultPlan || themePalette[idx % themePalette.length];
-          return {
-            id: bp.id,
-            name: bp.name,
-            slug: bp.slug,
-            tagline: bp.tagline || (defaultPlan?.tagline ?? ''),
-            frequency: bp.frequency,
-            deliveries_per_year: parseInt(bp.deliveries_per_year) || 12,
-            price_per_delivery: parseFloat(bp.price_per_delivery) || 0,
-            total_price: parseFloat(bp.total_price) || 0,
-            savings_percent: parseInt(bp.savings_percent) || 0,
-            is_popular: Boolean(bp.is_popular),
-            features_list: Array.isArray(bp.features_list) ? bp.features_list : (defaultPlan?.features_list ?? []),
-            badge: bp.is_popular ? 'Most Popular' : (defaultPlan?.badge ?? null),
-            color: theme.color,
-            lightColor: theme.lightColor,
-            borderColor: theme.borderColor,
-            accentColor: theme.accentColor,
-            image: bp.image || defaultPlan?.image || 'https://images.unsplash.com/photo-1561181286-d3fee7d55364?auto=format&fit=crop&w=600&q=80',
-          };
-        });
-
+        const merged = mapBackendPlans(data);
         if (merged.length > 0) {
           setPlans(merged);
-          const defaultSelected = merged.find((p: any) => p.is_popular) || merged[1] || merged[0];
-          setSelectedPlan(defaultSelected);
+          try {
+            localStorage.setItem(SUBSCRIPTION_PLANS_CACHE_KEY, JSON.stringify(merged));
+          } catch { /* ignore quota errors */ }
+          setSelectedPlan((prev: any) => {
+            const matched = prev ? merged.find((p: any) => p.slug === prev.slug || p.id === prev.id) : null;
+            return matched || merged.find((p: any) => p.is_popular) || merged[1] || merged[0];
+          });
         }
       }
-    }).catch(() => {/* use defaults */ });
+    }).catch(() => {/* keep current / cached plans */ });
   }, []);
+
+  // Fetch plans from backend on mount & network restore
+  useEffect(() => {
+    fetchPlans();
+  }, [fetchPlans]);
+
+  useOnNetworkRestored(fetchPlans);
 
   const handleSubscribeNow = async () => {
     if (!occasionDate) {
