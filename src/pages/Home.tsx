@@ -1,11 +1,19 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Star, Truck, Calendar, Clock, Sparkles, ChevronLeft, ChevronRight, Heart, Gift, Award, Zap, Quote, MapPin, Flame } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { formatINR } from '@/lib/currency';
 import { getProducts } from '@/db/api';
-import { testimonialService } from '@/services/api';
+import { testimonialService, subscriptionService } from '@/services/api';
+import { useOnNetworkRestored } from '@/contexts/NetworkContext';
+import {
+  SubscriptionPlan,
+  SUBSCRIPTION_FREQUENCY_INTERVAL_LABELS,
+  normalizeSubscriptionPlans,
+  readCachedSubscriptionPlans,
+  writeCachedSubscriptionPlans,
+} from '@/lib/subscriptionPlans';
 import { WishlistButton } from '@/components/common/WishlistButton';
 import { TeamShowcase } from '@/components/TeamShowcase';
 import { WorldOfBloomsReels } from '@/components/WorldOfBloomsReels';
@@ -347,6 +355,25 @@ export default function Home() {
   const [featuredProducts, setFeaturedProducts] = useState<any[]>(initialPartitioned.featured);
   const [bestSellerProducts, setBestSellerProducts] = useState<any[]>(initialPartitioned.bestSellers);
   const [productsLoading, setProductsLoading] = useState<boolean>(initialCachedProducts.length === 0);
+  const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>(() => readCachedSubscriptionPlans());
+
+  const loadSubscriptionPlans = useCallback(() => {
+    subscriptionService.getPlans().then((data) => {
+      if (Array.isArray(data) && data.length > 0) {
+        const normalized = normalizeSubscriptionPlans(data);
+        setSubscriptionPlans(normalized);
+        writeCachedSubscriptionPlans(normalized);
+      }
+    }).catch(() => {
+      // Keep cached or default plans
+    });
+  }, []);
+
+  useEffect(() => {
+    loadSubscriptionPlans();
+  }, [loadSubscriptionPlans]);
+
+  useOnNetworkRestored(loadSubscriptionPlans);
   
   // Hero carousel state & swipe handlers
   const [currentHeroImage, setCurrentHeroImage] = useState(0);
@@ -1006,30 +1033,32 @@ export default function Home() {
               </div>
               {/* Mini perks */}
               <div className="flex flex-wrap gap-4 pt-2">
-                {['Monthly Bloom — ₹999/mo', 'Quarterly Celebration — Save 20%', 'Annual Romance — Save 33%'].map((perk) => (
-                  <span key={perk} className="inline-flex items-center gap-1.5 text-xs text-white/50">
-                    <Star className="h-3 w-3 text-rose-400 fill-rose-400" />
-                    {perk}
-                  </span>
-                ))}
+                {subscriptionPlans.map((plan) => {
+                  const shortSuffix = plan.frequency === 'monthly' ? '/mo' : plan.frequency === 'quarterly' ? '/qtr' : '/yr';
+                  const perk = plan.savings_percent > 0
+                    ? `${plan.name} — Save ${plan.savings_percent}%`
+                    : `${plan.name} — ${formatINR(plan.price_per_delivery)}${shortSuffix}`;
+                  return (
+                    <span key={plan.id || plan.slug || plan.name} className="inline-flex items-center gap-1.5 text-xs text-white/50">
+                      <Star className="h-3 w-3 text-rose-400 fill-rose-400" />
+                      {perk}
+                    </span>
+                  );
+                })}
               </div>
             </div>
 
             {/* Right: plan preview cards */}
             <div className="grid grid-cols-1 gap-4">
-              {[
-                { name: 'Monthly Bloom', freq: 'Every Month', price: '₹999', color: 'from-emerald-500/20 to-teal-500/10', border: 'border-emerald-500/20', badge: null },
-                { name: 'Quarterly Celebration', freq: 'Every 3 Months', price: '₹1,799', color: 'from-amber-500/20 to-orange-500/10', border: 'border-amber-400/40', badge: 'Most Popular' },
-                { name: 'Annual Romance', freq: 'Once a Year', price: '₹3,999', color: 'from-rose-500/20 to-pink-500/10', border: 'border-rose-500/20', badge: 'Best Value' },
-              ].map((plan) => (
-                <Link key={plan.name} to="/subscriptions" className={`group bg-gradient-to-r ${plan.color} border ${plan.border} rounded-2xl p-4 flex items-center justify-between hover:scale-[1.01] hover:brightness-110 transition-all`}>
+              {subscriptionPlans.map((plan) => (
+                <Link key={plan.id || plan.slug || plan.name} to="/subscriptions" className={`group bg-gradient-to-r ${plan.homeColor} border ${plan.homeBorder} rounded-2xl p-4 flex items-center justify-between hover:scale-[1.01] hover:brightness-110 transition-all`}>
                   <div className="flex items-center gap-3">
                     <div className="p-2.5 rounded-xl bg-white/10">
                       <Gift className="h-5 w-5 text-white/70" />
                     </div>
                     <div>
                       <p className="font-bold text-white text-sm">{plan.name}</p>
-                      <p className="text-xs text-white/50">{plan.freq}</p>
+                      <p className="text-xs text-white/50">{SUBSCRIPTION_FREQUENCY_INTERVAL_LABELS[plan.frequency] || plan.frequency}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -1039,7 +1068,7 @@ export default function Home() {
                       </span>
                     )}
                     <div className="text-right">
-                      <p className="font-extrabold text-white">{plan.price}</p>
+                      <p className="font-extrabold text-white">{formatINR(plan.price_per_delivery)}</p>
                       <p className="text-[10px] text-white/40">/ delivery</p>
                     </div>
                     <ArrowRight className="h-4 w-4 text-white/30 group-hover:text-white/70 transition-colors" />

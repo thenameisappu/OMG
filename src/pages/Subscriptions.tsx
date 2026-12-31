@@ -12,90 +12,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useOnNetworkRestored } from '@/contexts/NetworkContext';
 import { useToast } from '@/hooks/use-toast';
 import { subscriptionService } from '@/services/api';
-
-const SUBSCRIPTION_PLANS_CACHE_KEY = 'omg_subscription_plans_cache_v1';
-
-// ─── Static plan data (fallback if API unavailable) ──────────
-const DEFAULT_PLANS = [
-  {
-    id: 1,
-    name: 'Monthly Bloom',
-    slug: 'monthly-bloom',
-    tagline: 'Fresh joy, every month',
-    frequency: 'monthly',
-    deliveries_per_year: 12,
-    price_per_delivery: 999,
-    total_price: 11988,
-    savings_percent: 0,
-    is_popular: false,
-    features_list: [
-      '1 curated delivery per month',
-      'Occasion-timed delivery',
-      'Handpicked seasonal blooms',
-      'Premium packaging & ribbon',
-      'Digital occasion reminder',
-      'Free delivery within Bangalore',
-    ],
-    badge: null,
-    color: 'from-emerald-400 to-teal-500',
-    lightColor: 'bg-emerald-50',
-    borderColor: 'border-emerald-200',
-    accentColor: 'text-emerald-600',
-    image: 'https://images.unsplash.com/photo-1563241527-3004b7be0ffd?w=800&q=80',
-  },
-  {
-    id: 2,
-    name: 'Quarterly Celebration',
-    slug: 'quarterly-celebration',
-    tagline: 'Four grand moments a year',
-    frequency: 'quarterly',
-    deliveries_per_year: 4,
-    price_per_delivery: 1799,
-    total_price: 7196,
-    savings_percent: 20,
-    is_popular: true,
-    features_list: [
-      '1 premium delivery every quarter',
-      'Larger luxury arrangements',
-      'Seasonal exclusive hampers',
-      'Personalized message card',
-      'Photo delivery confirmation',
-      'Free priority delivery',
-    ],
-    badge: 'Most Popular',
-    color: 'from-amber-400 to-orange-500',
-    lightColor: 'bg-amber-50',
-    borderColor: 'border-amber-300',
-    accentColor: 'text-amber-600',
-    image: 'https://images.unsplash.com/photo-1549465220-1a8b9238cd48?w=800&q=80',
-  },
-  {
-    id: 3,
-    name: 'Annual Romance',
-    slug: 'annual-romance',
-    tagline: 'The grandest single gesture',
-    frequency: 'yearly',
-    deliveries_per_year: 1,
-    price_per_delivery: 3999,
-    total_price: 3999,
-    savings_percent: 33,
-    is_popular: false,
-    features_list: [
-      '1 grand annual delivery',
-      'Bespoke signature arrangement',
-      'Complimentary add-on upgrade',
-      'Dedicated florist consultation',
-      'Premium keepsake packaging',
-      'Express same-day delivery option',
-    ],
-    badge: 'Best Value',
-    color: 'from-rose-400 to-pink-600',
-    lightColor: 'bg-rose-50',
-    borderColor: 'border-rose-200',
-    accentColor: 'text-rose-600',
-    image: 'https://images.unsplash.com/photo-1526047932273-341f2a7631f9?w=800&q=80',
-  },
-];
+import {
+  SubscriptionPlan,
+  normalizeSubscriptionPlans,
+  readCachedSubscriptionPlans,
+  writeCachedSubscriptionPlans,
+} from '@/lib/subscriptionPlans';
 
 const OCCASION_TYPES = [
   { value: 'Birthday', label: '🎂 Birthday', icon: '🎂' },
@@ -136,62 +58,16 @@ const FAQ_DATA = [
   },
 ];
 
-const THEME_PALETTE = [
-  { color: 'from-emerald-400 to-teal-500', lightColor: 'bg-emerald-50', borderColor: 'border-emerald-200', accentColor: 'text-emerald-600' },
-  { color: 'from-amber-400 to-orange-500', lightColor: 'bg-amber-50', borderColor: 'border-amber-300', accentColor: 'text-amber-600' },
-  { color: 'from-rose-400 to-pink-600', lightColor: 'bg-rose-50', borderColor: 'border-rose-200', accentColor: 'text-rose-600' },
-  { color: 'from-purple-400 to-indigo-500', lightColor: 'bg-purple-50', borderColor: 'border-purple-200', accentColor: 'text-purple-600' },
-];
-
-const mapBackendPlans = (data: any[]) =>
-  data.map((bp: any, idx: number) => {
-    const defaultPlan = DEFAULT_PLANS.find((dp) => dp.slug === bp.slug);
-    const theme = defaultPlan || THEME_PALETTE[idx % THEME_PALETTE.length];
-    return {
-      id: bp.id,
-      name: bp.name,
-      slug: bp.slug,
-      tagline: bp.tagline || (defaultPlan?.tagline ?? ''),
-      description: bp.description || '',
-      frequency: bp.frequency,
-      deliveries_per_year: parseInt(bp.deliveries_per_year) || 12,
-      price_per_delivery: parseFloat(bp.price_per_delivery) || 0,
-      total_price: parseFloat(bp.total_price) || 0,
-      savings_percent: parseInt(bp.savings_percent) || 0,
-      is_popular: Boolean(bp.is_popular),
-      features_list: Array.isArray(bp.features_list) ? bp.features_list : (defaultPlan?.features_list ?? []),
-      badge: bp.is_popular
-        ? 'Most Popular'
-        : (defaultPlan?.badge && defaultPlan.badge !== 'Most Popular' ? defaultPlan.badge : null),
-      color: theme.color,
-      lightColor: theme.lightColor,
-      borderColor: theme.borderColor,
-      accentColor: theme.accentColor,
-      image: bp.image || defaultPlan?.image || 'https://images.unsplash.com/photo-1561181286-d3fee7d55364?auto=format&fit=crop&w=600&q=80',
-    };
-  });
-
-const readCachedPlans = () => {
-  try {
-    const raw = localStorage.getItem(SUBSCRIPTION_PLANS_CACHE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch { /* ignore invalid cache */ }
-  return DEFAULT_PLANS;
-};
-
 export default function Subscriptions() {
   const { user } = useAuth();
   const { addToCart } = useCart();
   const { toast } = useToast();
   const navigate = useNavigate();
 
-  const initialPlans = readCachedPlans();
-  const [plans, setPlans] = useState(initialPlans);
-  const [selectedPlan, setSelectedPlan] = useState<any>(
-    () => initialPlans.find((p: any) => p.is_popular) || initialPlans[1] || initialPlans[0]
+  const initialPlans = readCachedSubscriptionPlans();
+  const [plans, setPlans] = useState<SubscriptionPlan[]>(initialPlans);
+  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan>(
+    () => initialPlans.find((p) => p.is_popular) || initialPlans[1] || initialPlans[0]
   );
   const [occasionType, setOccasionType] = useState('Birthday');
   const [occasionDate, setOccasionDate] = useState('');
@@ -202,15 +78,13 @@ export default function Subscriptions() {
   const fetchPlans = useCallback(() => {
     subscriptionService.getPlans().then((data) => {
       if (data && data.length > 0) {
-        const merged = mapBackendPlans(data);
+        const merged = normalizeSubscriptionPlans(data);
         if (merged.length > 0) {
           setPlans(merged);
-          try {
-            localStorage.setItem(SUBSCRIPTION_PLANS_CACHE_KEY, JSON.stringify(merged));
-          } catch { /* ignore quota errors */ }
-          setSelectedPlan((prev: any) => {
-            const matched = prev ? merged.find((p: any) => p.slug === prev.slug || p.id === prev.id) : null;
-            return matched || merged.find((p: any) => p.is_popular) || merged[1] || merged[0];
+          writeCachedSubscriptionPlans(merged);
+          setSelectedPlan((prev) => {
+            const matched = prev ? merged.find((p) => p.slug === prev.slug || p.id === prev.id) : null;
+            return matched || merged.find((p) => p.is_popular) || merged[1] || merged[0];
           });
         }
       }
