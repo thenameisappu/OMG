@@ -74,6 +74,25 @@ try {
     error_log('Fresh flowers schema setup failed: ' . $e->getMessage());
 }
 
+function ensureCatalogIndexSchema($db)
+{
+    $lockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'omg_product_index_v1.lock';
+    if (file_exists($lockFile)) {
+        return;
+    }
+    $indexes = $db->query("SHOW INDEX FROM products WHERE Key_name = 'idx_products_catalog'")->fetchAll(PDO::FETCH_ASSOC);
+    if (empty($indexes)) {
+        $db->exec("ALTER TABLE products ADD INDEX idx_products_catalog (is_active, category, created_at)");
+    }
+    @file_put_contents($lockFile, date('c'));
+}
+
+try {
+    ensureCatalogIndexSchema($db);
+} catch (Exception $e) {
+    error_log('Catalog index setup failed: ' . $e->getMessage());
+}
+
 // Centralized role authorization helper
 function requireMainAdmin()
 {
@@ -253,6 +272,11 @@ function getProducts($db)
         }
     }
 
+    // Release PHP session lock immediately so parallel homepage API calls aren't serialized
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        @session_write_close();
+    }
+
     $query = "SELECT * FROM products";
     $conditions = [];
 
@@ -298,6 +322,9 @@ function getProducts($db)
 // 2. Fetch Single Product
 function getProductBySlug($db)
 {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        @session_write_close();
+    }
     $slug = isset($_GET['slug']) ? $_GET['slug'] : '';
     if (empty($slug)) {
         http_response_code(400);
@@ -381,6 +408,9 @@ function submitRating($db)
 // 3. Fetch Featured Products (Default limit: 10)
 function getFeaturedProducts($db)
 {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        @session_write_close();
+    }
     $limit = isset($_GET['limit']) ? max(1, (int)$_GET['limit']) : 10;
     // Exclude internal proxy categories from public catalog
     $query = "SELECT * FROM products WHERE is_active = 1 AND is_featured = 1
@@ -404,6 +434,9 @@ function getFeaturedProducts($db)
 // 4. Search Products
 function searchProducts($db)
 {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        @session_write_close();
+    }
     $searchTerm = isset($_GET['search']) ? $_GET['search'] : '';
     if (empty($searchTerm)) {
         echo json_encode([]);

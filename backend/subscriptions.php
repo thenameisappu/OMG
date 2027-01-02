@@ -15,6 +15,11 @@ $action = $_GET['action'] ?? '';
 // Helper: ensure subscription tables exist (auto-migrate)
 // ─────────────────────────────────────────────────────────────
 function ensureSubscriptionTables($pdo) {
+    $lockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'omg_subscription_tables_v1.lock';
+    if (file_exists($lockFile)) {
+        return;
+    }
+
     // subscription_plans
     $pdo->exec("CREATE TABLE IF NOT EXISTS `subscription_plans` (
         `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -74,6 +79,8 @@ function ensureSubscriptionTables($pdo) {
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
         FOREIGN KEY (plan_id) REFERENCES subscription_plans(id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    @file_put_contents($lockFile, date('c'));
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -103,6 +110,10 @@ function generateUUID() {
 // Main dispatch
 // ─────────────────────────────────────────────────────────────
 try {
+    if ($action === 'get_plans' && $_SERVER['REQUEST_METHOD'] === 'GET' && session_status() === PHP_SESSION_ACTIVE) {
+        // Release session file lock before DB read so parallel requests aren't queued
+        @session_write_close();
+    }
     $database = new Database();
     $pdo = $database->getConnection();
     if (!$pdo) {

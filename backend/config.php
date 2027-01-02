@@ -287,20 +287,23 @@ class Database
     {
         $this->conn = null;
         try {
+            $options = [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            ];
+            if (defined('PDO::MYSQL_ATTR_INIT_COMMAND')) {
+                $options[PDO::MYSQL_ATTR_INIT_COMMAND] = "SET time_zone = '+05:30'";
+            }
+
             $this->conn = new PDO(
-                "mysql:host=" . $this->host . ";dbname=" . $this->db_name,
+                "mysql:host=" . $this->host . ";dbname=" . $this->db_name . ";charset=utf8mb4",
                 $this->username,
-                $this->password
+                $this->password,
+                $options
             );
 
-            // Set UTF8 encoding
-            $this->conn->exec("SET NAMES utf8");
-
-            // FORCE MySQL to use Indian Standard Time (IST)
-            $this->conn->exec("SET time_zone = '+05:30'");
-
-            // Enable PDO error mode
-            $this->conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+            if (!defined('PDO::MYSQL_ATTR_INIT_COMMAND')) {
+                $this->conn->exec("SET time_zone = '+05:30'");
+            }
         } catch (PDOException $exception) {
             error_log("Connection error: " . $exception->getMessage());
             return null;
@@ -312,6 +315,11 @@ class Database
 // Ensure Surprise Experience Builder & Pincode Tables Exist with Default Seed Data
 function ensureSurpriseTablesExist($db)
 {
+    $lockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'omg_surprise_tables_v1.lock';
+    if (file_exists($lockFile)) {
+        return;
+    }
+
     try {
         // 1. Base Experiences Table
         $db->exec("CREATE TABLE IF NOT EXISTS `surprise_experiences` (
@@ -371,6 +379,7 @@ function ensureSurpriseTablesExist($db)
         } catch (Exception $alterEx) {
             error_log("Notice in ALTER TABLE surprise_experiences: " . $alterEx->getMessage());
         }
+        @file_put_contents($lockFile, date('c'));
     } catch (Exception $e) {
         error_log("Error in ensureSurpriseTablesExist: " . $e->getMessage());
     }

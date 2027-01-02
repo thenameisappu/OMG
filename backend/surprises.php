@@ -4,6 +4,12 @@ require_once 'config.php';
 
 header('Content-Type: application/json');
 
+$action = $_GET['action'] ?? $_POST['action'] ?? 'get_data';
+if (($action === 'get_data' || $action === 'check_pincode') && session_status() === PHP_SESSION_ACTIVE) {
+    // Public read endpoints do not need the PHP session file lock
+    @session_write_close();
+}
+
 $database = new Database();
 $db = $database->getConnection();
 
@@ -15,8 +21,6 @@ if (!$db) {
 
 // Ensure database tables exist
 ensureSurpriseTablesExist($db);
-
-$action = $_GET['action'] ?? $_POST['action'] ?? 'get_data';
 
 // 1. Fetch Dynamic Surprise Experiences & Upgrades
 if ($action === 'get_data') {
