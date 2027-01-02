@@ -11,6 +11,11 @@ Allow: /delivery-info
 Allow: /terms
 
 # Disallow private user accounts, checkout, and admin paths
+# Allow Googlebot access to public product images and catalog endpoints
+Allow: /backend/uploads/
+Allow: /backend/products.php
+Allow: /backend/surprises.php
+Allow: /backend/subscriptions.php
 Disallow: /backend/
 Disallow: /admin
 Disallow: /checkout

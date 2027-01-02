@@ -123,14 +123,14 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     }
 ?>
   <url>
-    <loc><?php echo htmlspecialchars($pUrl); ?></loc>
+    <loc><?php echo htmlspecialchars($pUrl, ENT_XML1 | ENT_QUOTES, 'UTF-8'); ?></loc>
     <lastmod><?php echo $mod; ?></lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
 <?php if ($img): ?>
     <image:image>
-      <image:loc><?php echo htmlspecialchars($img); ?></image:loc>
-      <image:title><?php echo htmlspecialchars($p['name']); ?></image:title>
+      <image:loc><?php echo htmlspecialchars($img, ENT_XML1 | ENT_QUOTES, 'UTF-8'); ?></image:loc>
+      <image:title><?php echo htmlspecialchars($p['name'], ENT_XML1 | ENT_QUOTES, 'UTF-8'); ?></image:title>
     </image:image>
 <?php endif; ?>
   </url>

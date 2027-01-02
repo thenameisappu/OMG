@@ -96,6 +96,60 @@ foreach ($noIndexPaths as $np) {
     }
 }
 
+// Helper to lazily connect DB only for crawlers
+function getCrawlerDb() {
+    try {
+        $configFile = __DIR__ . '/backend/config.php';
+        if (!file_exists($configFile)) {
+            $configFile = __DIR__ . '/../backend/config.php';
+        }
+        if (file_exists($configFile)) {
+            require_once $configFile;
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                @session_write_close();
+            }
+            if (class_exists('Database')) {
+                return (new Database())->getConnection();
+            }
+        }
+    } catch (Exception $e) {}
+    return null;
+}
+
+// Helper to build ItemList JSON-LD & semantic links for homepage/category crawlers
+function buildCatalogCrawlerData($db, $host, $category = '') {
+    if (!$db) return ['', ''];
+    try {
+        $sql = "SELECT name, slug, price FROM products WHERE is_active = 1 AND category NOT IN ('surprise_experience', 'subscription')";
+        $params = [];
+        if ($category !== '') {
+            $sql .= " AND category = :cat";
+            $params[':cat'] = $category;
+        }
+        $sql .= " ORDER BY created_at DESC LIMIT 30";
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (empty($rows)) return ['', ''];
+
+        $items = [];
+        $linksHtml = '<ul>';
+        foreach ($rows as $idx => $r) {
+            if (empty($r['slug'])) continue;
+            $u = $host . '/product/' . urlencode($r['slug']);
+            $items[] = ['@type' => 'ListItem', 'position' => $idx + 1, 'url' => $u, 'name' => $r['name']];
+            $linksHtml .= '<li><a href="' . htmlspecialchars($u) . '">' . htmlspecialchars($r['name']) . ' – ₹' . number_format((float)$r['price']) . '</a></li>';
+        }
+        $linksHtml .= '</ul>';
+        $jsonLd = !empty($items)
+            ? '<script type="application/ld+json">' . json_encode(['@context' => 'https://schema.org', '@type' => 'ItemList', 'itemListElement' => $items], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . '</script>'
+            : '';
+        return [$jsonLd, $linksHtml];
+    } catch (Exception $e) {
+        return ['', ''];
+    }
+}
+
 // Check route / category / product
 if ($category && isset($categoryMeta[$category])) {
     $ogTitle = $categoryMeta[$category]['title'];
@@ -103,12 +157,17 @@ if ($category && isset($categoryMeta[$category])) {
     $ogImage = $categoryMeta[$category]['image'];
     $canonicalUrl = $host . '/products?category=' . urlencode($category);
     $ogUrl = $canonicalUrl;
-    $crawlerSemanticHtml = '<main><h1>' . htmlspecialchars($ogTitle) . '</h1><p>' . htmlspecialchars($ogDesc) . '</p><p><a href="' . htmlspecialchars($host) . '/products">View All Collections</a></p></main>';
+    [$extraJsonLd, $catLinks] = buildCatalogCrawlerData(getCrawlerDb(), $host, $category);
+    $crawlerSemanticHtml = '<main><h1>' . htmlspecialchars($ogTitle) . '</h1><p>' . htmlspecialchars($ogDesc) . '</p>' . $catLinks . '<p><a href="' . htmlspecialchars($host) . '/products">View All Collections</a></p></main>';
+} elseif ($requestPath === '/' || $requestPath === '') {
+    [$extraJsonLd, $homeLinks] = buildCatalogCrawlerData(getCrawlerDb(), $host, '');
+    $crawlerSemanticHtml = '<main><h1>' . htmlspecialchars($ogTitle) . '</h1><p>' . htmlspecialchars($ogDesc) . '</p><nav><a href="/products?category=flower-arrangements">Oh My Bloom\'s</a> <a href="/products?category=gift-hampers">Oh My Love\'s</a> <a href="/products?category=signature-collection">Oh My Signature\'s</a> <a href="/surprise-services">Oh My Moment\'s</a> <a href="/subscriptions">Subscriptions</a></nav>' . $homeLinks . '</main>';
 } elseif ($requestPath === '/products') {
     $ogTitle = "Shop Luxury Bouquets, Floral Arrangements & Gift Hampers in Bangalore | OMG";
     $ogDesc = "Browse fresh rose bouquets, luxury floral vases, gift hampers, and bespoke occasion arrangements with same-day delivery across Bangalore.";
     $ogImage = $host . "/images/banners/banner_blooms.jpg";
-    $crawlerSemanticHtml = '<main><h1>' . htmlspecialchars($ogTitle) . '</h1><p>' . htmlspecialchars($ogDesc) . '</p><nav><a href="/products?category=flower-arrangements">Oh My Bloom\'s</a> <a href="/products?category=gift-hampers">Oh My Love\'s</a> <a href="/products?category=signature-collection">Oh My Signature\'s</a> <a href="/surprise-services">Oh My Moment\'s</a></nav></main>';
+    [$extraJsonLd, $prodLinks] = buildCatalogCrawlerData(getCrawlerDb(), $host, '');
+    $crawlerSemanticHtml = '<main><h1>' . htmlspecialchars($ogTitle) . '</h1><p>' . htmlspecialchars($ogDesc) . '</p><nav><a href="/products?category=flower-arrangements">Oh My Bloom\'s</a> <a href="/products?category=gift-hampers">Oh My Love\'s</a> <a href="/products?category=signature-collection">Oh My Signature\'s</a> <a href="/surprise-services">Oh My Moment\'s</a></nav>' . $prodLinks . '</main>';
 } elseif (strpos($requestPath, 'surprise-services') !== false) {
     $ogTitle = "Bespoke Surprise & Proposal Planning Services in Bangalore | OMG";
     $ogDesc = "Experience the magic of Oh My Moment's. Rooftop candlelight dinners, secret proposals, private yachts, fairy-light canopies & midnight serenades orchestrated in Bangalore.";
@@ -132,23 +191,12 @@ if ($category && isset($categoryMeta[$category])) {
 } elseif ($slug) {
     // Lookup product from DB if available
     try {
-        $configFile = __DIR__ . '/backend/config.php';
-        if (!file_exists($configFile)) {
-            $configFile = __DIR__ . '/../backend/config.php';
-        }
-        if (file_exists($configFile)) {
-            require_once $configFile;
-            if (session_status() === PHP_SESSION_ACTIVE) {
-                @session_write_close();
-            }
-            if (class_exists('Database')) {
-                $database = new Database();
-                $db = $database->getConnection();
-                if ($db) {
-                    $stmt = $db->prepare("SELECT id, name, slug, description, price, category, image, images, stock_status, sku, rating, rating_count FROM products WHERE (slug = :slug OR id = :id) AND is_active = 1 LIMIT 1");
-                    $stmt->execute([':slug' => $slug, ':id' => $slug]);
-                    $prod = $stmt->fetch(PDO::FETCH_ASSOC);
-                    if ($prod) {
+        $db = getCrawlerDb();
+        if ($db) {
+            $stmt = $db->prepare("SELECT id, name, slug, description, price, category, image, images, stock_status, sku, rating, rating_count FROM products WHERE (slug = :slug OR id = :id) AND is_active = 1 LIMIT 1");
+            $stmt->execute([':slug' => $slug, ':id' => $slug]);
+            $prod = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($prod) {
                         $prodUrl = $host . '/product/' . urlencode($prod['slug'] ?: $slug);
                         $canonicalUrl = $prodUrl;
                         $ogUrl = $prodUrl;
@@ -211,8 +259,9 @@ if ($category && isset($categoryMeta[$category])) {
                         $extraJsonLd = '<script type="application/ld+json">' . json_encode($productSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . '</script>'
                             . '<script type="application/ld+json">' . json_encode($breadcrumbSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . '</script>';
                         $crawlerSemanticHtml = '<main><h1>' . htmlspecialchars($prod['name']) . '</h1><p>Price: ₹' . number_format((float)$prod['price']) . '</p><p>' . htmlspecialchars($cleanDesc ?: $ogDesc) . '</p><p>Same-day express delivery in Bangalore by Oh My Gudness.</p><p><a href="' . htmlspecialchars($host) . '/products">Explore All Floral Arrangements</a></p></main>';
-                    }
-                }
+            } else {
+                http_response_code(404);
+                $robotsMeta = "noindex, nofollow";
             }
         }
     } catch (Exception $e) {
