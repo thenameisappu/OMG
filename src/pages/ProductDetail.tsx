@@ -177,6 +177,11 @@ export default function ProductDetail() {
     product.category?.toLowerCase() === 'flower-arrangements' ||
     /flower|bouquet/i.test(product.name || '');
 
+  const showFarmFresh =
+    product.show_farm_fresh === undefined || product.show_farm_fresh === null
+      ? isFlowerOrBouquet
+      : Boolean(Number(product.show_farm_fresh));
+
   const handleAddToCart = () => {
     addToCart(product, quantity);
     toast({
@@ -562,8 +567,8 @@ export default function ProductDetail() {
               </div>
             </div>
 
-            {/* Side-by-Side Feature Cards (Express Delivery & Farm Fresh Stems) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3 pt-1">
+            {/* Side-by-Side Feature Cards (Express Delivery & Conditional Farm Fresh Stems) */}
+            <div className={cn('grid grid-cols-1 gap-2 sm:gap-3 pt-1', showFarmFresh && 'sm:grid-cols-2')}>
               <div className="p-3.5 rounded-2xl border border-border bg-white flex items-center gap-3">
                 <Truck className="h-5 w-5 text-secondary shrink-0" />
                 <div>
@@ -571,13 +576,15 @@ export default function ProductDetail() {
                   <p className="text-xs text-muted-foreground leading-tight mt-0.5">Within 2 to 4 hours in Bangalore</p>
                 </div>
               </div>
-              <div className="p-3.5 rounded-2xl border border-border bg-white flex items-center gap-3">
-                <Flower className="h-5 w-5 text-secondary shrink-0" />
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-primary leading-tight">FARM FRESH STEMS</h4>
-                  <p className="text-xs text-muted-foreground leading-tight mt-0.5">Guaranteed 7-day stay bloom life</p>
+              {showFarmFresh && (
+                <div className="p-3.5 rounded-2xl border border-border bg-white flex items-center gap-3">
+                  <Flower className="h-5 w-5 text-secondary shrink-0" />
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-primary leading-tight">FARM FRESH STEMS</h4>
+                    <p className="text-xs text-muted-foreground leading-tight mt-0.5">Guaranteed 7-day stay bloom life</p>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Tabs Row */}
@@ -595,12 +602,14 @@ export default function ProductDetail() {
                 >
                   DELIVERY INFO
                 </TabsTrigger>
-                <TabsTrigger
-                  value="care"
-                  className="rounded-none border-b-2 border-transparent data-[state=active]:border-secondary data-[state=active]:text-primary font-bold text-xs uppercase tracking-wider bg-transparent p-0 pb-2 transition-colors"
-                >
-                  FLOWER CARE GUIDE
-                </TabsTrigger>
+                {showFarmFresh && (
+                  <TabsTrigger
+                    value="care"
+                    className="rounded-none border-b-2 border-transparent data-[state=active]:border-secondary data-[state=active]:text-primary font-bold text-xs uppercase tracking-wider bg-transparent p-0 pb-2 transition-colors"
+                  >
+                    FLOWER CARE GUIDE
+                  </TabsTrigger>
+                )}
               </TabsList>
               <TabsContent value="details" className="pt-3 text-xs sm:text-sm text-muted-foreground leading-relaxed font-normal space-y-3">
                 {(() => {
@@ -634,7 +643,7 @@ export default function ProductDetail() {
                 })()}
               </TabsContent>
               <TabsContent value="shipping" className="pt-3 text-xs sm:text-sm text-muted-foreground leading-relaxed font-normal">
-                {isFlowerOrBouquet ? (
+                {showFarmFresh ? (
                   <ul className="space-y-2 list-disc pl-5">
                     <li>Flowers are a product of nature and slight variations in color may occur.</li>
                     <li>Flowers are seasonal. The final product may vary slightly in shape, design, or bloom stage: bud, semi-bloom, or full bloom.</li>
@@ -646,8 +655,8 @@ export default function ProductDetail() {
                   'Same-day express delivery across Bangalore for orders placed before 2:00 PM. Transported in specialized temperature-regulated vehicles.'
                 )}
               </TabsContent>
-              <TabsContent value="care" className="pt-3 text-xs sm:text-sm text-muted-foreground leading-relaxed font-normal">
-                {isFlowerOrBouquet ? (
+              {showFarmFresh && (
+                <TabsContent value="care" className="pt-3 text-xs sm:text-sm text-muted-foreground leading-relaxed font-normal">
                   <ul className="space-y-2 list-disc pl-5">
                     <li>When your flowers arrive, simply cut the stems and put them in water.</li>
                     <li>Cut the stems at 45 degrees, about 1-2 inches from the bottom.</li>
@@ -657,10 +666,8 @@ export default function ProductDetail() {
                     <li>All flowers benefit from a daily mist of water.</li>
                     <li>Enjoy your flowers!</li>
                   </ul>
-                ) : (
-                  'Follow the care instructions provided with your product.'
-                )}
-              </TabsContent>
+                </TabsContent>
+              )}
             </Tabs>
           </div>
         </div>

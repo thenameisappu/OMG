@@ -352,6 +352,24 @@ if (!function_exists('handleMultipleFileUploads')) {
 
 
 
+// --- AUTO-MIGRATE show_farm_fresh COLUMN ---
+function ensureProductFarmFreshColumn($db) {
+    $lockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'omg_fresh_flowers_schema_v1.lock';
+    if (file_exists($lockFile)) {
+        return;
+    }
+    try {
+        $cols = $db->query("SHOW COLUMNS FROM products")->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('show_farm_fresh', $cols, true)) {
+            $db->exec("ALTER TABLE products ADD COLUMN `show_farm_fresh` TINYINT(1) NOT NULL DEFAULT 1 AFTER `is_bestseller`");
+        }
+        @file_put_contents($lockFile, date('c'));
+    } catch (Exception $e) {
+        error_log('[Admin Products] show_farm_fresh migration failed: ' . $e->getMessage());
+    }
+}
+ensureProductFarmFreshColumn($db);
+
 // --- HANDLE POST ACTIONS (main_admin only) ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     if (!$is_main_admin) {
@@ -372,6 +390,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $stock_quantity = max(0, (int) ($_POST['stock_quantity'] ?? 0));
             $is_featured = isset($_POST['is_featured']) ? 1 : 0;
             $is_bestseller = isset($_POST['is_bestseller']) ? 1 : 0;
+            $show_farm_fresh = isset($_POST['show_farm_fresh']) ? 1 : 0;
             $is_active = isset($_POST['is_active']) ? 1 : 0;
             $confirm_duplicate = isset($_POST['confirm_duplicate']) && $_POST['confirm_duplicate'] === '1';
 
@@ -410,9 +429,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $stock_status = $stock_quantity > 0 ? 'in_stock' : 'out_of_stock';
 
             $stmt = $db->prepare("INSERT INTO products 
-                (id, name, slug, description, price, category, image, hover_image, features, is_featured, is_bestseller, stock_status, stock_quantity, is_active, sku, images) 
+                (id, name, slug, description, price, category, image, hover_image, features, is_featured, is_bestseller, show_farm_fresh, stock_status, stock_quantity, is_active, sku, images) 
                 VALUES 
-                (:id, :name, :slug, :description, :price, :category, :image, :hover_image, :features, :is_featured, :is_bestseller, :stock_status, :stock_quantity, :is_active, :sku, :images)");
+                (:id, :name, :slug, :description, :price, :category, :image, :hover_image, :features, :is_featured, :is_bestseller, :show_farm_fresh, :stock_status, :stock_quantity, :is_active, :sku, :images)");
 
             $stmt->execute([
                 ':id' => $id,
@@ -426,6 +445,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 ':features' => $features,
                 ':is_featured' => $is_featured,
                 ':is_bestseller' => $is_bestseller,
+                ':show_farm_fresh' => $show_farm_fresh,
                 ':stock_status' => $stock_status,
                 ':stock_quantity' => $stock_quantity,
                 ':is_active' => $is_active,
@@ -445,6 +465,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $stock_quantity = max(0, (int) ($_POST['stock_quantity'] ?? 0));
             $is_featured = isset($_POST['is_featured']) ? 1 : 0;
             $is_bestseller = isset($_POST['is_bestseller']) ? 1 : 0;
+            $show_farm_fresh = isset($_POST['show_farm_fresh']) ? 1 : 0;
             $is_active = isset($_POST['is_active']) ? 1 : 0;
 
             if (empty($id)) {
@@ -501,7 +522,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $stmt = $db->prepare("UPDATE products SET 
                 name = :name, slug = :slug, description = :description, price = :price, category = :category, 
                 image = :image, hover_image = :hover_image, features = :features, is_featured = :is_featured, 
-                is_bestseller = :is_bestseller, stock_status = :stock_status, stock_quantity = :stock_quantity, 
+                is_bestseller = :is_bestseller, show_farm_fresh = :show_farm_fresh, stock_status = :stock_status, stock_quantity = :stock_quantity, 
                 is_active = :is_active, sku = :sku, images = :images 
                 WHERE id = :id");
 
@@ -517,6 +538,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 ':features' => $features,
                 ':is_featured' => $is_featured,
                 ':is_bestseller' => $is_bestseller,
+                ':show_farm_fresh' => $show_farm_fresh,
                 ':stock_status' => $stock_status,
                 ':stock_quantity' => $stock_quantity,
                 ':is_active' => $is_active,
@@ -765,7 +787,7 @@ if (isset($_GET['export']) && in_array($_GET['export'], ['csv', 'json'], true)) 
         fputcsv($out, [
             'ID', 'SKU', 'Name', 'Slug', 'Category', 'Category Key',
             'Price (INR)', 'Stock Quantity', 'Stock Status', 'Active Status',
-            'Featured', 'Bestseller', 'Description', 'Features',
+            'Featured', 'Bestseller', 'Farm Fresh Stems', 'Description', 'Features',
             'Main Image', 'Hover Image', 'Gallery Images', 'Created At'
         ]);
 
@@ -790,6 +812,7 @@ if (isset($_GET['export']) && in_array($_GET['export'], ['csv', 'json'], true)) 
                 ((int)($p['is_active'] ?? 1) === 1) ? 'Active' : 'Inactive',
                 !empty($p['is_featured']) ? 'Yes' : 'No',
                 !empty($p['is_bestseller']) ? 'Yes' : 'No',
+                ((int)($p['show_farm_fresh'] ?? 1) === 1) ? 'Yes' : 'No',
                 $p['description'] ?? '',
                 $featuresText,
                 $p['image'] ?? '',
@@ -825,6 +848,7 @@ if (isset($_GET['export']) && in_array($_GET['export'], ['csv', 'json'], true)) 
                 'is_active' => ((int)($p['is_active'] ?? 1) === 1),
                 'is_featured' => !empty($p['is_featured']),
                 'is_bestseller' => !empty($p['is_bestseller']),
+                'show_farm_fresh' => ((int)($p['show_farm_fresh'] ?? 1) === 1),
                 'description' => $p['description'] ?? '',
                 'features' => is_array($featuresArr) ? $featuresArr : [],
                 'image' => $p['image'] ?? '',
@@ -1025,13 +1049,29 @@ require_once 'admin_header.php';
                                             data-is-bestseller="<?php echo $p['is_bestseller'] ? '1' : '0'; ?>"
                                             onclick="toggleProductBestseller('<?php echo $p['id']; ?>', this)"
                                             title="Click to toggle Bestseller status"
-                                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold border text-[11px] transition-all cursor-pointer hover:opacity-80 <?php echo $p['is_bestseller'] ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-50 text-slate-400 border-slate-200'; ?>">
+                                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold border text-[11px] mb-1 transition-all cursor-pointer hover:opacity-80 <?php echo $p['is_bestseller'] ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-50 text-slate-400 border-slate-200'; ?>">
                                             <span>Bestseller</span>
-                                        </button>
+                                        </button><br>
                                     <?php else: ?>
                                         <?php if ($p['is_bestseller']): ?>
                                             <span
-                                                class="inline-block px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold border border-amber-200 text-[11px]">Bestseller</span>
+                                                class="inline-block px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold border border-amber-200 text-[11px] mb-1">Bestseller</span><br>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                    <?php $isFarmFresh = ((int)($p['show_farm_fresh'] ?? 1) === 1); ?>
+                                    <?php if ($is_main_admin): ?>
+                                        <button type="button" id="farmfresh-btn-<?php echo $p['id']; ?>"
+                                            data-product-id="<?php echo $p['id']; ?>"
+                                            data-show-farm-fresh="<?php echo $isFarmFresh ? '1' : '0'; ?>"
+                                            onclick="toggleProductFarmFresh('<?php echo $p['id']; ?>', this)"
+                                            title="Click to enable/disable Farm Fresh Stems badge on product page"
+                                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold border text-[11px] transition-all cursor-pointer hover:opacity-80 <?php echo $isFarmFresh ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-400 border-slate-200'; ?>">
+                                            <span>Farm Fresh</span>
+                                        </button>
+                                    <?php else: ?>
+                                        <?php if ($isFarmFresh): ?>
+                                            <span
+                                                class="inline-block px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200 text-[11px]">Farm Fresh</span>
                                         <?php endif; ?>
                                     <?php endif; ?>
                                 </td>
@@ -1196,6 +1236,12 @@ require_once 'admin_header.php';
                         <input type="checkbox" name="is_bestseller" value="1" class="w-4 h-4 text-amber-600 rounded">
                         Bestseller Badge
                     </label>
+                    <label class="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer"
+                        title="Show 'Farm Fresh Stems' badge and Flower Care Guide on this product's page">
+                        <input type="checkbox" name="show_farm_fresh" id="add_show_farm_fresh" value="1" checked
+                            class="w-4 h-4 text-emerald-600 rounded">
+                        Farm Fresh Stems (Flowers)
+                    </label>
                     <label class="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                         <input type="checkbox" name="is_active" value="1" checked class="w-4 h-4 text-amber-600 rounded">
                         Active & Visible
@@ -1358,6 +1404,11 @@ require_once 'admin_header.php';
                     <label class="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                         <input type="checkbox" name="is_bestseller" id="edit_is_bestseller" value="1"
                             class="w-4 h-4 text-amber-600 rounded"> Bestseller Badge
+                    </label>
+                    <label class="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer"
+                        title="Show 'Farm Fresh Stems' badge and Flower Care Guide on this product's page">
+                        <input type="checkbox" name="show_farm_fresh" id="edit_show_farm_fresh" value="1"
+                            class="w-4 h-4 text-emerald-600 rounded"> Farm Fresh Stems (Flowers)
                     </label>
                     <label class="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                         <input type="checkbox" name="is_active" id="edit_is_active" value="1"
@@ -1657,6 +1708,7 @@ require_once 'admin_header.php';
             // Checkboxes
             document.getElementById('edit_is_featured').checked = (parseInt(product.is_featured) === 1);
             document.getElementById('edit_is_bestseller').checked = (parseInt(product.is_bestseller) === 1);
+            document.getElementById('edit_show_farm_fresh').checked = (parseInt(product.show_farm_fresh ?? 1) === 1);
             document.getElementById('edit_is_active').checked = (parseInt(product.is_active) === 1);
 
             // ── Render Main Image Box ──
@@ -2052,6 +2104,63 @@ require_once 'admin_header.php';
         } catch (err) {
             alert('Network error. Please check your connection and try again.');
             console.error('toggleProductBestseller error:', err);
+        } finally {
+            btn.disabled = false;
+            btn.style.opacity = '';
+        }
+    }
+
+    // ── SMART DEFAULT FOR FARM FRESH STEMS IN ADD MODAL ───────────────────────
+    (function () {
+        const catSelect = document.getElementById('add_category');
+        const farmFreshCb = document.getElementById('add_show_farm_fresh');
+        if (!catSelect || !farmFreshCb) return;
+        let userManuallyToggled = false;
+        farmFreshCb.addEventListener('change', () => { userManuallyToggled = true; });
+        catSelect.addEventListener('change', () => {
+            if (userManuallyToggled) return;
+            farmFreshCb.checked = (catSelect.value === 'flower-arrangements' || catSelect.value === '');
+        });
+    })();
+
+    // ── PRODUCT FARM FRESH STEMS TOGGLE ──────────────────────────────────────
+    async function toggleProductFarmFresh(productId, btn) {
+        const currentVal = parseInt(btn.dataset.showFarmFresh, 10);
+        const newVal = currentVal === 1 ? 0 : 1;
+
+        btn.disabled = true;
+        btn.style.opacity = '0.6';
+
+        try {
+            const response = await fetch('products.php?action=toggle_farm_fresh', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: productId, show_farm_fresh: newVal })
+            });
+
+            const result = await response.json();
+
+            if (response.ok && result.success) {
+                btn.dataset.showFarmFresh = String(newVal);
+
+                if (newVal === 1) {
+                    btn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold border text-[11px] transition-all cursor-pointer hover:opacity-80 bg-emerald-50 text-emerald-700 border-emerald-200';
+                } else {
+                    btn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold border text-[11px] transition-all cursor-pointer hover:opacity-80 bg-slate-50 text-slate-400 border-slate-200';
+                }
+
+                const row = btn.closest('tr');
+                if (row) {
+                    row.style.transition = 'background 0.15s';
+                    row.style.background = newVal === 1 ? '#ecfdf5' : '#f8fafc';
+                    setTimeout(() => { row.style.background = ''; }, 1200);
+                }
+            } else {
+                alert('Error: ' + (result.message || 'Failed to update Farm Fresh status.'));
+            }
+        } catch (err) {
+            alert('Network error. Please check your connection and try again.');
+            console.error('toggleProductFarmFresh error:', err);
         } finally {
             btn.disabled = false;
             btn.style.opacity = '';

@@ -54,6 +54,26 @@ try {
     error_log('Rating schema setup failed: ' . $e->getMessage());
 }
 
+function ensureFreshFlowersSchema($db)
+{
+    $lockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'omg_fresh_flowers_schema_v1.lock';
+    if (file_exists($lockFile)) {
+        return;
+    }
+
+    $columns = $db->query('SHOW COLUMNS FROM products')->fetchAll(PDO::FETCH_COLUMN);
+    if (!in_array('show_farm_fresh', $columns, true)) {
+        $db->exec("ALTER TABLE products ADD COLUMN `show_farm_fresh` TINYINT(1) NOT NULL DEFAULT 1 AFTER `is_bestseller`");
+    }
+    @file_put_contents($lockFile, date('c'));
+}
+
+try {
+    ensureFreshFlowersSchema($db);
+} catch (Exception $e) {
+    error_log('Fresh flowers schema setup failed: ' . $e->getMessage());
+}
+
 // Centralized role authorization helper
 function requireMainAdmin()
 {
@@ -209,6 +229,10 @@ switch ($action) {
     case 'toggle_bestseller':
         requireMainAdmin();
         toggleProductBestseller($db);
+        break;
+    case 'toggle_farm_fresh':
+        requireMainAdmin();
+        toggleProductFarmFresh($db);
         break;
     default:
         http_response_code(400);
@@ -439,14 +463,15 @@ function addProduct($db)
         
         $is_featured = isset($data->is_featured) ? (int)$data->is_featured : 0;
         $is_bestseller = isset($data->is_bestseller) ? (int)$data->is_bestseller : 0;
+        $show_farm_fresh = isset($data->show_farm_fresh) ? (int)$data->show_farm_fresh : 1;
         $stock_quantity = isset($data->stock_quantity) ? (int)$data->stock_quantity : 0;
         $stock_status = $stock_quantity > 0 ? 'in_stock' : 'out_of_stock';
         $is_active = isset($data->is_active) ? (int)$data->is_active : 1;
 
         $query = "INSERT INTO products 
-                  (id, name, slug, description, price, category, image, hover_image, features, is_featured, is_bestseller, stock_status, stock_quantity, is_active, sku, images) 
+                  (id, name, slug, description, price, category, image, hover_image, features, is_featured, is_bestseller, show_farm_fresh, stock_status, stock_quantity, is_active, sku, images) 
                   VALUES 
-                  (:id, :name, :slug, :description, :price, :category, :image, :hover_image, :features, :is_featured, :is_bestseller, :stock_status, :stock_quantity, :is_active, :sku, :images)";
+                  (:id, :name, :slug, :description, :price, :category, :image, :hover_image, :features, :is_featured, :is_bestseller, :show_farm_fresh, :stock_status, :stock_quantity, :is_active, :sku, :images)";
         
         $stmt = $db->prepare($query);
         $stmt->bindParam(':id', $id);
@@ -460,6 +485,7 @@ function addProduct($db)
         $stmt->bindParam(':features', $features);
         $stmt->bindParam(':is_featured', $is_featured);
         $stmt->bindParam(':is_bestseller', $is_bestseller);
+        $stmt->bindParam(':show_farm_fresh', $show_farm_fresh);
         $stmt->bindParam(':stock_status', $stock_status);
         $stmt->bindParam(':stock_quantity', $stock_quantity);
         $stmt->bindParam(':is_active', $is_active);
@@ -519,6 +545,7 @@ function updateProduct($db)
         
         $is_featured = isset($data->is_featured) ? (int)$data->is_featured : 0;
         $is_bestseller = isset($data->is_bestseller) ? (int)$data->is_bestseller : 0;
+        $show_farm_fresh = isset($data->show_farm_fresh) ? (int)$data->show_farm_fresh : 1;
         $stock_quantity = isset($data->stock_quantity) ? (int)$data->stock_quantity : 0;
         $stock_status = $stock_quantity > 0 ? 'in_stock' : 'out_of_stock';
         $is_active = isset($data->is_active) ? (int)$data->is_active : 1;
@@ -551,6 +578,7 @@ function updateProduct($db)
                     features = :features,
                     is_featured = :is_featured,
                     is_bestseller = :is_bestseller,
+                    show_farm_fresh = :show_farm_fresh,
                     stock_status = :stock_status,
                     stock_quantity = :stock_quantity,
                     is_active = :is_active,
@@ -570,6 +598,7 @@ function updateProduct($db)
         $stmt->bindParam(':features', $features);
         $stmt->bindParam(':is_featured', $is_featured);
         $stmt->bindParam(':is_bestseller', $is_bestseller);
+        $stmt->bindParam(':show_farm_fresh', $show_farm_fresh);
         $stmt->bindParam(':stock_status', $stock_status);
         $stmt->bindParam(':stock_quantity', $stock_quantity);
         $stmt->bindParam(':is_active', $is_active);
@@ -979,5 +1008,57 @@ function toggleProductBestseller($db)
     } catch (Exception $e) {
         http_response_code(500);
         echo json_encode(["success" => false, "message" => "Failed to update bestseller status: " . $e->getMessage()]);
+    }
+}
+
+// 12. Toggle Product Farm Fresh Stems Badge (AJAX, main_admin only)
+function toggleProductFarmFresh($db)
+{
+    $data = json_decode(file_get_contents("php://input"));
+
+    if (empty($data->id)) {
+        http_response_code(400);
+        echo json_encode(["success" => false, "message" => "Product ID is required."]);
+        return;
+    }
+
+    if (!isset($data->show_farm_fresh) || !in_array((int)$data->show_farm_fresh, [0, 1], true)) {
+        http_response_code(400);
+        echo json_encode(["success" => false, "message" => "show_farm_fresh must be 0 or 1."]);
+        return;
+    }
+
+    try {
+        $id              = trim($data->id);
+        $show_farm_fresh = (int) $data->show_farm_fresh;
+
+        $checkStmt = $db->prepare("SELECT id, name FROM products WHERE id = :id LIMIT 1");
+        $checkStmt->bindParam(':id', $id);
+        $checkStmt->execute();
+        $product = $checkStmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$product) {
+            http_response_code(404);
+            echo json_encode(["success" => false, "message" => "Product not found."]);
+            return;
+        }
+
+        $stmt = $db->prepare("UPDATE products SET show_farm_fresh = :show_farm_fresh WHERE id = :id");
+        $stmt->bindParam(':show_farm_fresh', $show_farm_fresh, PDO::PARAM_INT);
+        $stmt->bindParam(':id', $id);
+
+        if ($stmt->execute()) {
+            $label = $show_farm_fresh ? 'Enabled' : 'Disabled';
+            echo json_encode([
+                "success"         => true,
+                "show_farm_fresh" => $show_farm_fresh,
+                "message"         => "Farm Fresh Stems badge $label for '" . htmlspecialchars($product['name']) . "'."
+            ]);
+        } else {
+            throw new Exception("SQL execution failed.");
+        }
+    } catch (Exception $e) {
+        http_response_code(500);
+        echo json_encode(["success" => false, "message" => "Failed to update Farm Fresh status: " . $e->getMessage()]);
     }
 }
