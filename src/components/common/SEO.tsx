@@ -13,6 +13,7 @@ export interface SEOProps {
   availability?: 'in stock' | 'out of stock' | 'preorder';
   category?: string;
   sku?: string;
+  noindex?: boolean;
 }
 
 const DEFAULT_TITLE = 'OMG – Oh My Gudness | Luxury Floral Arrangements & Gifts in Bangalore';
@@ -64,6 +65,7 @@ export const SEO: React.FC<SEOProps> = ({
   availability = 'in stock',
   category,
   sku,
+  noindex = false,
 }) => {
   useEffect(() => {
     const baseSiteUrl = SITE_URL || 'https://ohmygudness.in';
@@ -81,6 +83,7 @@ export const SEO: React.FC<SEOProps> = ({
     if (keywords) {
       setMetaTag('meta[name="keywords"]', 'name', 'keywords', keywords);
     }
+    setMetaTag('meta[name="robots"]', 'name', 'robots', noindex ? 'noindex, nofollow' : 'index, follow');
     setCanonical(finalUrl);
 
     // 2. OpenGraph Meta Tags
@@ -140,7 +143,7 @@ export const SEO: React.FC<SEOProps> = ({
       const prodJsonLd = document.getElementById('product-jsonld');
       if (prodJsonLd) prodJsonLd.remove();
     };
-  }, [title, description, image, url, type, keywords, price, currency, availability, category, sku]);
+  }, [title, description, image, url, type, keywords, price, currency, availability, category, sku, noindex]);
 
   return null;
 };

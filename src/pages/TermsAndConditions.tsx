@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Shield, FileText, RefreshCw, Package, Truck } from "lucide-react";
 import { SITE_URL } from "@/config";
+import SEO from "@/components/common/SEO";
 
 const tabs = [
   { id: "terms", label: "Terms & Conditions", icon: FileText },
@@ -430,6 +431,11 @@ export default function TermsAndConditions() {
 
   return (
     <div className="min-h-screen bg-white">
+      <SEO
+        title={`${activeTabData?.label || "Legal & Policies"} | OMG – Oh My Gudness`}
+        description="Read Oh My Gudness terms & conditions, privacy policy, refund & cancellation policy, and Bangalore shipping policy."
+        url="/terms"
+      />
       <div className="bg-primary py-14 text-primary-foreground">
         <div className="container max-w-5xl">
           <h1 className="text-4xl md:text-5xl font-bold mb-3">Legal &amp; Policies</h1>

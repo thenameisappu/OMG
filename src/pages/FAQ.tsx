@@ -8,6 +8,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Search, HelpCircle, Phone, Mail, Sparkles, MessageCircle } from "lucide-react";
+import SEO from "@/components/common/SEO";
 
 export default function FAQ() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -62,6 +63,11 @@ export default function FAQ() {
 
   return (
     <div className="min-h-screen bg-white">
+      <SEO
+        title="Frequently Asked Questions | OMG – Oh My Gudness Bangalore"
+        description="Answers to common questions about Bangalore flower delivery slots, midnight surprises, bloom freshness guarantees, customisation, and order tracking."
+        url="/faq"
+      />
       {/* Header Banner */}
       <div className="bg-primary text-white py-20 relative overflow-hidden">
         <div className="container relative z-10 text-center max-w-3xl space-y-4">

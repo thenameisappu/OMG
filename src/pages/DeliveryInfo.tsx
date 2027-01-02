@@ -1,5 +1,6 @@
 import { Truck, Clock, MapPin, Package, ShieldCheck, Sparkles, CheckCircle2 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
+import SEO from '@/components/common/SEO';
 
 const BANGALORE_ZONES = [
   'Indiranagar', 'Koramangala', 'Whitefield', 'HSR Layout', 'Jayanagar',
@@ -10,6 +11,11 @@ const BANGALORE_ZONES = [
 export default function DeliveryInfo() {
   return (
     <div className="min-h-screen bg-white">
+      <SEO
+        title="Bangalore Flower Delivery & Shipping Info | OMG – Oh My Gudness"
+        description="Same-day express flower delivery, scheduled time slots, and 12:00 AM midnight surprise delivery across Indiranagar, Koramangala, Whitefield & all Bangalore zones."
+        url="/delivery-info"
+      />
       {/* Header Banner */}
       <div className="bg-primary text-white py-20 relative overflow-hidden">
         <div className="container relative z-10 text-center max-w-3xl space-y-4">

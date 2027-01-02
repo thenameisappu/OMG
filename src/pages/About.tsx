@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Flower2, Gift, HeartHandshake, Sparkles, Star, Quote, MapPin } from 'lucide-react';
 import { testimonialService } from '@/services/api';
 import { TeamShowcase } from '@/components/TeamShowcase';
+import SEO from '@/components/common/SEO';
 
 const values = [
   {
@@ -118,6 +119,11 @@ export default function About() {
 
   return (
     <main className="min-h-screen bg-background">
+      <SEO
+        title="About Us | OMG – Oh My Gudness Bangalore"
+        description="Discover the story behind Oh My Gudness (OMG) — Bangalore's luxury floral boutique and bespoke surprise house founded by Aishwarya Setty."
+        url="/about"
+      />
       {/* Hero */}
       <section className="relative overflow-hidden bg-primary px-6 py-24 text-white md:py-32">
         <div className="container relative z-10 mx-auto max-w-4xl text-center">

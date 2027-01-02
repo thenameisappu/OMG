@@ -1,10 +1,10 @@
 import { Link } from "react-router-dom";
-import PageMeta from "@/components/common/PageMeta";
+import SEO from "@/components/common/SEO";
 
 export default function NotFound() {
   return (
     <>
-      <PageMeta title="Page Not Found" description="" />
+      <SEO title="Page Not Found | OMG" description="The requested page could not be found." noindex />
       <div className="relative flex flex-col items-center justify-center min-h-screen p-6 overflow-hidden z-1">
         <div className="mx-auto w-full max-w-[242px] text-center sm:max-w-[472px]">
           <h1 className="mb-8 font-bold text-gray-800 text-title-md dark:text-white/90 xl:text-title-2xl">

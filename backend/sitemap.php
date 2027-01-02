@@ -5,6 +5,9 @@
  */
 
 require_once __DIR__ . '/config.php';
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
 
 header('Content-Type: application/xml; charset=utf-8');
 
@@ -17,7 +20,7 @@ $db = $database->getConnection();
 $products = [];
 if ($db) {
     try {
-        $stmt = $db->query("SELECT slug, name, image, images, updated_at, created_at FROM products WHERE is_active = 1 AND category NOT IN ('surprise_experience', 'subscription') ORDER BY id DESC");
+        $stmt = $db->query("SELECT slug, name, image, images, created_at FROM products WHERE is_active = 1 AND category NOT IN ('surprise_experience', 'subscription') ORDER BY created_at DESC");
         $products = $stmt->fetchAll(PDO::FETCH_ASSOC);
     } catch (Exception $e) {
         $products = [];
@@ -109,7 +112,7 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
 <?php foreach ($products as $p): 
     if (empty($p['slug'])) continue;
     $pUrl = $host . '/product/' . urlencode($p['slug']);
-    $mod = !empty($p['updated_at']) ? substr($p['updated_at'], 0, 10) : (!empty($p['created_at']) ? substr($p['created_at'], 0, 10) : $today);
+    $mod = !empty($p['created_at']) ? substr($p['created_at'], 0, 10) : $today;
     $img = $p['image'] ?? '';
     if (empty($img) && !empty($p['images'])) {
         $arr = json_decode($p['images'], true);

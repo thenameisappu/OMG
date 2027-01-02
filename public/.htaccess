@@ -3,10 +3,13 @@
   RewriteBase /
   DirectoryIndex index.php index.html
 
+  # Route sitemap.xml dynamically to live PHP database sitemap generator
+  RewriteRule ^sitemap\.xml$ /backend/sitemap.php [L]
+
   # Allow direct access to backend and static assets
   RewriteRule ^backend/ - [L]
   RewriteRule ^(images|reels|data|assets)/ - [L]
-  RewriteRule ^(favicon\.png|robots\.txt|sitemap\.xml)$ - [L]
+  RewriteRule ^(favicon\.png|robots\.txt)$ - [L]
 
   # Route SPA pages through index.php (handles crawlers with dynamic OG tags, serves index.html to users)
   RewriteRule ^index\.php$ - [L]
