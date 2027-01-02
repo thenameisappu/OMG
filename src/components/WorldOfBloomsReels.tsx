@@ -207,9 +207,10 @@ function ReelCard({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isLoaded, setIsLoaded] = useState(false);
+  const [shouldLoadVideo, setShouldLoadVideo] = useState(false);
 
   const handleMouseEnter = () => {
+    setShouldLoadVideo(true);
     if (videoRef.current) {
       videoRef.current
         .play()
@@ -240,27 +241,31 @@ function ReelCard({
         src={reel.thumbnail}
         alt={reel.title}
         loading="lazy"
+        decoding="async"
         className={cn(
           "absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105",
           isPlaying ? "opacity-0" : "opacity-100"
         )}
       />
 
-      {/* HTML5 Video element (plays on hover) */}
-      <video
-        ref={videoRef}
-        src={reel.videoUrl}
-        poster={reel.thumbnail}
-        loop
-        muted
-        playsInline
-        preload="metadata"
-        onCanPlay={() => setIsLoaded(true)}
-        className={cn(
-          "absolute inset-0 h-full w-full object-cover transition-opacity duration-300",
-          isPlaying ? "opacity-100" : "opacity-0"
-        )}
-      />
+      {/* HTML5 Video element mounted only on hover so MP4s are never fetched on initial load */}
+      {shouldLoadVideo && (
+        <video
+          ref={videoRef}
+          src={reel.videoUrl}
+          poster={reel.thumbnail}
+          loop
+          muted
+          playsInline
+          autoPlay
+          preload="auto"
+          onPlaying={() => setIsPlaying(true)}
+          className={cn(
+            "absolute inset-0 h-full w-full object-cover transition-opacity duration-300",
+            isPlaying ? "opacity-100" : "opacity-0"
+          )}
+        />
+      )}
 
       {/* Subtle luxury gradient overlays */}
       <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/30 pointer-events-none transition-opacity duration-300 group-hover:from-black/95" />

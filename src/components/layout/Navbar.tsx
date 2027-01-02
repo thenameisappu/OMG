@@ -77,6 +77,9 @@ export default function Navbar() {
             <img
               src="/images/logo/logo-navbar.png"
               alt="OMG (Oh My Gudness) Logo"
+              width={399}
+              height={122}
+              decoding="async"
               className="h-9 md:h-12 w-auto object-contain hover:scale-105 transition-transform"
             />
           </Link>

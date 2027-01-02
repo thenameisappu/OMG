@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Star, Truck, Calendar, Clock, Sparkles, ChevronLeft, ChevronRight, Heart, Gift, Award, Zap, Quote, MapPin, Flame } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -21,10 +21,11 @@ import {
   writeCachedSubscriptionPlans,
 } from '@/lib/subscriptionPlans';
 import { WishlistButton } from '@/components/common/WishlistButton';
-import { TeamShowcase } from '@/components/TeamShowcase';
-import { WorldOfBloomsReels } from '@/components/WorldOfBloomsReels';
-import { BestOfMomentsSection } from '@/components/moments/BestOfMomentsSection';
 import SEO from '@/components/common/SEO';
+
+const TeamShowcase = lazy(() => import('@/components/TeamShowcase').then((m) => ({ default: m.TeamShowcase })));
+const WorldOfBloomsReels = lazy(() => import('@/components/WorldOfBloomsReels').then((m) => ({ default: m.WorldOfBloomsReels })));
+const BestOfMomentsSection = lazy(() => import('@/components/moments/BestOfMomentsSection').then((m) => ({ default: m.BestOfMomentsSection })));
 
 // Local storage cache key for instant first paint without dummy flash
 const DB_PRODUCTS_CACHE_KEY = 'omg_db_products_cache_v2';
@@ -688,6 +689,9 @@ export default function Home() {
                 <img
                   src={slide.image}
                   alt={`Hero Card ${index + 1}`}
+                  loading={index === 0 ? 'eager' : 'lazy'}
+                  fetchPriority={index === 0 ? 'high' : 'low'}
+                  decoding="async"
                   className="absolute inset-0 h-full w-full object-cover select-none pointer-events-none"
                   draggable={false}
                 />
@@ -893,7 +897,9 @@ export default function Home() {
       />
 
       {/* Best of Moments Section (Oh My Moment's landscape experience cards) */}
-      <BestOfMomentsSection />
+      <Suspense fallback={null}>
+        <BestOfMomentsSection />
+      </Suspense>
 
       {/* 2. Featured Arrangements Section (Masterpiece Selection) */}
       <ProductSectionCarousel
@@ -928,7 +934,9 @@ export default function Home() {
       />
 
       {/* World of Blooms - Instagram Reels Interactive Section */}
-      <WorldOfBloomsReels />
+      <Suspense fallback={null}>
+        <WorldOfBloomsReels />
+      </Suspense>
 
       {/* About Us - Executive Team Spotlight Section */}
       <section className="py-16 md:py-24 bg-[#FAF6F0]/70 dark:bg-muted/10 border-y border-[#EADBCE] dark:border-border relative overflow-hidden">
@@ -946,7 +954,9 @@ export default function Home() {
         </div>
 
         <div className="container">
-          <TeamShowcase autoPlay={true} />
+          <Suspense fallback={null}>
+            <TeamShowcase autoPlay={true} />
+          </Suspense>
         </div>
       </section>
 
@@ -1148,12 +1158,18 @@ function HeroParticles() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let animationFrameId: number;
+    let animationFrameId = 0;
+    let isVisible = true;
+    let isTabActive = !document.hidden;
+    let lastDraw = 0;
     let width = (canvas.width = canvas.parentElement?.clientWidth || window.innerWidth);
     let height = (canvas.height = canvas.parentElement?.clientHeight || window.innerHeight);
 
@@ -1164,66 +1180,86 @@ function HeroParticles() {
     };
     window.addEventListener('resize', handleResize);
 
-    const particles: Array<{
-      x: number;
-      y: number;
-      radius: number;
-      color: string;
-      vx: number;
-      vy: number;
-      alpha: number;
-      alphaChange: number;
-    }> = [];
-
+    const particleCount = width < 768 ? 8 : 16;
     const colors = ['#D4AF37', '#FFF0BD', '#F3E5AB', '#E6C200', '#FFFFFF'];
+    const particles = Array.from({ length: particleCount }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      radius: Math.random() * 2.2 + 1,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      vx: (Math.random() - 0.5) * 0.4,
+      vy: -Math.random() * 0.7 - 0.2,
+      alpha: Math.random(),
+      alphaChange: (Math.random() * 0.02 + 0.005) * (Math.random() > 0.5 ? 1 : -1),
+    }));
 
-    for (let i = 0; i < 45; i++) {
-      particles.push({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        radius: Math.random() * 2.5 + 1,
-        color: colors[Math.floor(Math.random() * colors.length)],
-        vx: (Math.random() - 0.5) * 0.4,
-        vy: -Math.random() * 0.8 - 0.2,
-        alpha: Math.random(),
-        alphaChange: (Math.random() * 0.02 + 0.005) * (Math.random() > 0.5 ? 1 : -1)
-      });
-    }
+    const render = (now: number) => {
+      if (!isVisible || !isTabActive) return;
+      // Throttle to ~30fps and avoid expensive shadowBlur on main thread
+      if (now - lastDraw >= 33) {
+        lastDraw = now;
+        ctx.clearRect(0, 0, width, height);
+        for (const p of particles) {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.alpha += p.alphaChange;
 
-    const render = () => {
-      ctx.clearRect(0, 0, width, height);
+          if (p.alpha <= 0.1 || p.alpha >= 0.85) p.alphaChange *= -1;
+          if (p.y < 0) {
+            p.y = height + 10;
+            p.x = Math.random() * width;
+          }
+          if (p.x < 0 || p.x > width) p.vx *= -1;
 
-      particles.forEach((p) => {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.alpha += p.alphaChange;
-
-        if (p.alpha <= 0.1 || p.alpha >= 0.9) p.alphaChange *= -1;
-        if (p.y < 0) {
-          p.y = height + 10;
-          p.x = Math.random() * width;
+          ctx.globalAlpha = p.alpha;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+          ctx.fill();
         }
-        if (p.x < 0 || p.x > width) p.vx *= -1;
-
-        ctx.save();
-        ctx.globalAlpha = p.alpha;
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-        ctx.shadowBlur = 8;
-        ctx.shadowColor = p.color;
-        ctx.fill();
-        ctx.restore();
-      });
-
+        ctx.globalAlpha = 1;
+      }
       animationFrameId = requestAnimationFrame(render);
     };
 
-    render();
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        isVisible = entry.isIntersecting;
+        if (isVisible && isTabActive && !animationFrameId) {
+          animationFrameId = requestAnimationFrame(render);
+        } else if (!isVisible && animationFrameId) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = 0;
+        }
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(canvas);
+
+    const handleVisibility = () => {
+      isTabActive = !document.hidden;
+      if (isVisible && isTabActive && !animationFrameId) {
+        animationFrameId = requestAnimationFrame(render);
+      } else if (!isTabActive && animationFrameId) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = 0;
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    // Defer starting particle animation until after initial paint & hydration
+    const startTimer = setTimeout(() => {
+      if (isVisible && isTabActive) {
+        animationFrameId = requestAnimationFrame(render);
+      }
+    }, 500);
 
     return () => {
+      clearTimeout(startTimer);
       window.removeEventListener('resize', handleResize);
-      cancelAnimationFrame(animationFrameId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      observer.disconnect();
+      if (animationFrameId) cancelAnimationFrame(animationFrameId);
     };
   }, []);
 
@@ -1263,6 +1299,7 @@ function CategoryCard({
           src={displayImage}
           alt={title}
           loading="lazy"
+          decoding="async"
           onError={() => setImgError(true)}
           className="h-full w-full object-cover transition-all duration-700 ease-out group-hover:scale-105 group-hover:brightness-110"
         />
@@ -1521,6 +1558,8 @@ function ProductCard({ product, badgeType }: { product: any; badgeType?: 'new' |
           <img
             src={product.image}
             alt={product.name}
+            loading="lazy"
+            decoding="async"
             onError={() => setImgError(true)}
             className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
           />

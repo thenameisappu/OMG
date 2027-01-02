@@ -1,23 +1,23 @@
+import { lazy, type ReactNode } from 'react';
 import Home from './pages/Home';
-import Products from './pages/Products';
-import ProductDetail from './pages/ProductDetail';
-import Cart from './pages/Cart';
-import Checkout from './pages/Checkout';
-import SurpriseServices from './pages/SurpriseServices';
-import Subscriptions from './pages/Subscriptions';
-import Wishlist from './pages/Wishlist';
-import Login from './pages/Login';
-import VerifyOtp from './pages/VerifyOtp';
-import ForgotPassword from './pages/ForgotPassword';
-import DeliveryInfo from './pages/DeliveryInfo';
-import FAQ from './pages/FAQ';
-import TermsAndConditions from './pages/TermsAndConditions';
-import About from './pages/About';
 
-import NotFound from './pages/NotFound';
-import Orders from './pages/Orders';
-import Profile from './pages/Profile';
-import type { ReactNode } from 'react';
+const Products = lazy(() => import('./pages/Products'));
+const ProductDetail = lazy(() => import('./pages/ProductDetail'));
+const Cart = lazy(() => import('./pages/Cart'));
+const Checkout = lazy(() => import('./pages/Checkout'));
+const SurpriseServices = lazy(() => import('./pages/SurpriseServices'));
+const Subscriptions = lazy(() => import('./pages/Subscriptions'));
+const Wishlist = lazy(() => import('./pages/Wishlist'));
+const Login = lazy(() => import('./pages/Login'));
+const VerifyOtp = lazy(() => import('./pages/VerifyOtp'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const DeliveryInfo = lazy(() => import('./pages/DeliveryInfo'));
+const FAQ = lazy(() => import('./pages/FAQ'));
+const TermsAndConditions = lazy(() => import('./pages/TermsAndConditions'));
+const About = lazy(() => import('./pages/About'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const Orders = lazy(() => import('./pages/Orders'));
+const Profile = lazy(() => import('./pages/Profile'));
 
 interface RouteConfig {
   name: string;

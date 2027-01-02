@@ -190,11 +190,34 @@ export const authService = {
     },
 };
 
+// Shared in-flight + short-lived deduplication caches for burst calls on initial page load
+const inFlightProductsRequests = new Map<string, Promise<{ data: any; error: any }>>();
+const recentProductsCache = new Map<string, { data: any; ts: number }>();
+let inFlightSurpriseRequest: Promise<{ success: boolean; experiences: any[]; upgrades: any[]; pincodes: string[] }> | null = null;
+let recentSurpriseCache: { data: { success: boolean; experiences: any[]; upgrades: any[]; pincodes: string[] }; ts: number } | null = null;
+const DEDUPE_TTL_MS = 5000;
+
 // Product Services
 export const productService = {
     getAll: async (category: string = 'all'): Promise<{ data: any; error: any }> => {
-        const response = await api.get(`/products.php?action=get_products&category=${category}`);
-        return { data: response.data, error: null };
+        const cached = recentProductsCache.get(category);
+        if (cached && Date.now() - cached.ts < DEDUPE_TTL_MS) {
+            return { data: cached.data, error: null };
+        }
+        const existing = inFlightProductsRequests.get(category);
+        if (existing) return existing;
+
+        const req = api
+            .get(`/products.php?action=get_products&category=${category}`)
+            .then((response) => {
+                recentProductsCache.set(category, { data: response.data, ts: Date.now() });
+                return { data: response.data, error: null };
+            })
+            .finally(() => {
+                inFlightProductsRequests.delete(category);
+            });
+        inFlightProductsRequests.set(category, req);
+        return req;
     },
     getBySlug: async (slug: string): Promise<{ data: any; error: any }> => {
         const response = await api.get(`/products.php?action=get_product&slug=${slug}`);
@@ -307,8 +330,21 @@ export const customisationService = {
 // Dynamic Surprise Builder & Pincode Validation Services
 export const surpriseService = {
     getData: async (): Promise<{ success: boolean; experiences: any[]; upgrades: any[]; pincodes: string[] }> => {
-        const response = await api.get(`/surprises.php?action=get_data&_t=${Date.now()}`);
-        return response.data;
+        if (recentSurpriseCache && Date.now() - recentSurpriseCache.ts < DEDUPE_TTL_MS) {
+            return recentSurpriseCache.data;
+        }
+        if (inFlightSurpriseRequest) return inFlightSurpriseRequest;
+
+        inFlightSurpriseRequest = api
+            .get(`/surprises.php?action=get_data&_t=${Date.now()}`)
+            .then((response) => {
+                recentSurpriseCache = { data: response.data, ts: Date.now() };
+                return response.data;
+            })
+            .finally(() => {
+                inFlightSurpriseRequest = null;
+            });
+        return inFlightSurpriseRequest;
     },
     checkPincode: async (pincode: string): Promise<{ valid: boolean; message: string; area_name?: string }> => {
         const response = await api.get(`/surprises.php?action=check_pincode&pincode=${encodeURIComponent(pincode)}`);

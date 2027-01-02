@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import IntersectObserver from '@/components/common/IntersectObserver';
 import Layout from '@/components/layout/Layout';
@@ -41,18 +41,26 @@ const App: React.FC = () => {
           <WishlistProvider>
             <CartProvider>
               <IntersectObserver />
-              <Routes>
-                <Route element={<Layout />}>
-                  {routes.map((route, index) => (
-                    <Route
-                      key={index}
-                      path={route.path}
-                      element={route.element}
-                    />
-                  ))}
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Route>
-              </Routes>
+              <Suspense
+                fallback={
+                  <div className="min-h-screen flex items-center justify-center bg-white">
+                    <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-secondary" />
+                  </div>
+                }
+              >
+                <Routes>
+                  <Route element={<Layout />}>
+                    {routes.map((route, index) => (
+                      <Route
+                        key={index}
+                        path={route.path}
+                        element={route.element}
+                      />
+                    ))}
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Route>
+                </Routes>
+              </Suspense>
               <Toaster />
             </CartProvider>
           </WishlistProvider>
