@@ -1,5 +1,15 @@
 import { lazy, type ReactNode } from 'react';
 import Home from './pages/Home';
+import SEO from './components/common/SEO';
+
+function PrivateRoute({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <>
+      <SEO title={`${title} | OMG`} noindex />
+      {children}
+    </>
+  );
+}
 
 const Products = lazy(() => import('./pages/Products'));
 const ProductDetail = lazy(() => import('./pages/ProductDetail'));
@@ -44,12 +54,12 @@ const routes: RouteConfig[] = [
   {
     name: 'Cart',
     path: '/cart',
-    element: <Cart />
+    element: <PrivateRoute title="Shopping Cart"><Cart /></PrivateRoute>
   },
   {
     name: 'Checkout',
     path: '/checkout',
-    element: <Checkout />
+    element: <PrivateRoute title="Checkout"><Checkout /></PrivateRoute>
   },
   {
     name: 'Surprise Services',
@@ -64,27 +74,27 @@ const routes: RouteConfig[] = [
   {
     name: 'Wishlist',
     path: '/wishlist',
-    element: <Wishlist />
+    element: <PrivateRoute title="My Wishlist"><Wishlist /></PrivateRoute>
   },
   {
     name: 'Login',
     path: '/login',
-    element: <Login />
+    element: <PrivateRoute title="Sign In"><Login /></PrivateRoute>
   },
   {
     name: 'Sign Up',
     path: '/signup',
-    element: <Login />
+    element: <PrivateRoute title="Create Account"><Login /></PrivateRoute>
   },
   {
     name: 'Verify Email',
     path: '/verify-otp',
-    element: <VerifyOtp />
+    element: <PrivateRoute title="Verify Email"><VerifyOtp /></PrivateRoute>
   },
   {
     name: 'Forgot Password',
     path: '/forgot-password',
-    element: <ForgotPassword />
+    element: <PrivateRoute title="Reset Password"><ForgotPassword /></PrivateRoute>
   },
   {
     name: 'Delivery Info',
@@ -109,12 +119,12 @@ const routes: RouteConfig[] = [
   {
     name: 'My Orders',
     path: '/orders',
-    element: <Orders />
+    element: <PrivateRoute title="My Orders"><Orders /></PrivateRoute>
   },
   {
     name: 'My Profile',
     path: '/profile',
-    element: <Profile />
+    element: <PrivateRoute title="My Profile"><Profile /></PrivateRoute>
   },
   {
     name: 'Not Found',

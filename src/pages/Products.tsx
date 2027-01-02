@@ -316,11 +316,16 @@ export default function Products() {
   return (
     <div className="min-h-screen bg-white">
       <SEO
-        title={currentBanner?.title ? `${currentBanner.title} – Luxury Floral Collections` : "Shop Luxury Flowers & Hampers in Bangalore"}
-        description={currentBanner?.description || "Browse handcrafted luxury floral arrangements, curated hampers, and bespoke gifts in Bangalore."}
+        title={currentBanner?.title ? `${currentBanner.title} – Luxury Floral Collections in Bangalore` : "Shop Luxury Bouquets, Flowers & Hampers in Bangalore"}
+        description={currentBanner?.description || "Browse handcrafted luxury floral bouquets, curated hampers, and bespoke gifts with same-day delivery across Bangalore."}
+        keywords="flower bouquets Bangalore, buy flowers online Bangalore, luxury flower delivery Bangalore, fresh rose bouquet, gift hampers Bangalore, Oh My Gudness"
         image={currentBanner?.image || "/images/banners/banner_blooms.jpg"}
         url={`/products${currentCategory && currentCategory !== 'all' ? `?category=${currentCategory}` : ''}`}
         type="website"
+        breadcrumbs={[
+          { name: 'Home', url: '/' },
+          { name: currentBanner?.title || 'Shop Collections', url: `/products${currentCategory && currentCategory !== 'all' ? `?category=${currentCategory}` : ''}` },
+        ]}
       />
       {/* Category Banner Header */}
       {currentBanner ? (

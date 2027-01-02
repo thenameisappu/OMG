@@ -254,6 +254,7 @@ export default function ProductDetail() {
       <SEO
         title={`${product.name} | Buy Online Bangalore`}
         description={product.description ? product.description.replace(/<[^>]*>/g, '').slice(0, 160) : `Order ${product.name} handcrafted by master florists with 2-hour express delivery across Bangalore.`}
+        keywords={`${product.name}, flower bouquet Bangalore, same day flower delivery Bangalore, luxury florist Bangalore, Oh My Gudness`}
         image={product.image || images[0]}
         url={`/product/${product.slug}`}
         type="product"
@@ -262,6 +263,13 @@ export default function ProductDetail() {
         availability={product.stock_status === 'out_of_stock' ? 'out of stock' : 'in stock'}
         category={product.category}
         sku={product.sku || product.id}
+        ratingValue={getProductRating(product)}
+        ratingCount={product.rating_count || 1}
+        breadcrumbs={[
+          { name: 'Home', url: '/' },
+          { name: 'Shop', url: '/products' },
+          { name: product.name, url: `/product/${product.slug}` },
+        ]}
       />
       <div className="container max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-2 lg:py-3 flex-1 flex flex-col justify-start">
         {/* Breadcrumb */}

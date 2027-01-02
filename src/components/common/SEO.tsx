@@ -14,6 +14,10 @@ export interface SEOProps {
   category?: string;
   sku?: string;
   noindex?: boolean;
+  ratingValue?: number | string;
+  ratingCount?: number | string;
+  breadcrumbs?: Array<{ name: string; url: string }>;
+  faqItems?: Array<{ question: string; answer: string }>;
 }
 
 const DEFAULT_TITLE = 'OMG – Oh My Gudness | Luxury Floral Arrangements & Gifts in Bangalore';
@@ -66,6 +70,10 @@ export const SEO: React.FC<SEOProps> = ({
   category,
   sku,
   noindex = false,
+  ratingValue,
+  ratingCount,
+  breadcrumbs,
+  faqItems,
 }) => {
   useEffect(() => {
     const baseSiteUrl = SITE_URL || 'https://ohmygudness.in';
@@ -112,7 +120,7 @@ export const SEO: React.FC<SEOProps> = ({
       }
 
       // JSON-LD Product Schema for Google Search Snippets
-      setJsonLd('product-jsonld', {
+      const productJsonLd: Record<string, any> = {
         '@context': 'https://schema.org/',
         '@type': 'Product',
         name: title || 'Luxury Floral Product',
@@ -135,6 +143,44 @@ export const SEO: React.FC<SEOProps> = ({
             name: 'Oh My Gudness',
           },
         },
+      };
+      if (ratingValue && Number(ratingValue) > 0) {
+        productJsonLd.aggregateRating = {
+          '@type': 'AggregateRating',
+          ratingValue: Number(ratingValue),
+          reviewCount: Math.max(1, Number(ratingCount) || 1),
+        };
+      }
+      setJsonLd('product-jsonld', productJsonLd);
+    }
+
+    if (Array.isArray(breadcrumbs) && breadcrumbs.length > 0) {
+      setJsonLd('breadcrumb-jsonld', {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: breadcrumbs.map((crumb, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          name: crumb.name,
+          item: crumb.url.startsWith('http')
+            ? crumb.url
+            : `${baseSiteUrl}${crumb.url.startsWith('/') ? '' : '/'}${crumb.url}`,
+        })),
+      });
+    }
+
+    if (Array.isArray(faqItems) && faqItems.length > 0) {
+      setJsonLd('faq-jsonld', {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: faqItems.map((item) => ({
+          '@type': 'Question',
+          name: item.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: item.answer,
+          },
+        })),
       });
     }
 
@@ -142,8 +188,12 @@ export const SEO: React.FC<SEOProps> = ({
     return () => {
       const prodJsonLd = document.getElementById('product-jsonld');
       if (prodJsonLd) prodJsonLd.remove();
+      const crumbJsonLd = document.getElementById('breadcrumb-jsonld');
+      if (crumbJsonLd) crumbJsonLd.remove();
+      const faqJsonLd = document.getElementById('faq-jsonld');
+      if (faqJsonLd) faqJsonLd.remove();
     };
-  }, [title, description, image, url, type, keywords, price, currency, availability, category, sku, noindex]);
+  }, [title, description, image, url, type, keywords, price, currency, availability, category, sku, noindex, ratingValue, ratingCount, breadcrumbs, faqItems]);
 
   return null;
 };

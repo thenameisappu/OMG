@@ -67,6 +67,11 @@ export default function FAQ() {
         title="Frequently Asked Questions | OMG – Oh My Gudness Bangalore"
         description="Answers to common questions about Bangalore flower delivery slots, midnight surprises, bloom freshness guarantees, customisation, and order tracking."
         url="/faq"
+        faqItems={faqs.map((f) => ({ question: f.question, answer: f.answer }))}
+        breadcrumbs={[
+          { name: 'Home', url: '/' },
+          { name: 'FAQ', url: '/faq' },
+        ]}
       />
       {/* Header Banner */}
       <div className="bg-primary text-white py-20 relative overflow-hidden">
