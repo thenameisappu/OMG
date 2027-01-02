@@ -5,8 +5,14 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { formatINR } from '@/lib/currency';
 import { getProducts } from '@/db/api';
-import { testimonialService, subscriptionService } from '@/services/api';
+import { testimonialService, subscriptionService, surpriseService } from '@/services/api';
 import { useOnNetworkRestored } from '@/contexts/NetworkContext';
+import {
+  BESPOKE_EXPERIENCES_CACHE_KEY,
+  getInitialCachedExperiences,
+  isActiveExperience,
+  mapExperienceToMomentItem,
+} from '@/components/moments/MomentExperienceCard';
 import {
   SubscriptionPlan,
   SUBSCRIPTION_FREQUENCY_INTERVAL_LABELS,
@@ -356,6 +362,7 @@ export default function Home() {
   const [bestSellerProducts, setBestSellerProducts] = useState<any[]>(initialPartitioned.bestSellers);
   const [productsLoading, setProductsLoading] = useState<boolean>(initialCachedProducts.length === 0);
   const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>(() => readCachedSubscriptionPlans());
+  const [momentExperiences, setMomentExperiences] = useState<any[]>(() => getInitialCachedExperiences());
 
   const loadSubscriptionPlans = useCallback(() => {
     subscriptionService.getPlans().then((data) => {
@@ -369,11 +376,35 @@ export default function Home() {
     });
   }, []);
 
+  const loadMomentExperiences = useCallback(() => {
+    surpriseService.getData().then((res) => {
+      if (res && res.success && Array.isArray(res.experiences)) {
+        const activeOnly = res.experiences.filter(isActiveExperience);
+        setMomentExperiences(activeOnly);
+        if (activeOnly.length > 0) {
+          try {
+            localStorage.setItem(BESPOKE_EXPERIENCES_CACHE_KEY, JSON.stringify(activeOnly));
+          } catch {
+            // Storage quota or private mode, ignore
+          }
+        }
+      }
+    }).catch(() => {
+      // Keep cached moments if network fails
+    });
+  }, []);
+
   useEffect(() => {
     loadSubscriptionPlans();
-  }, [loadSubscriptionPlans]);
+    loadMomentExperiences();
+  }, [loadSubscriptionPlans, loadMomentExperiences]);
 
-  useOnNetworkRestored(loadSubscriptionPlans);
+  const handleNetworkRestored = useCallback(() => {
+    loadSubscriptionPlans();
+    loadMomentExperiences();
+  }, [loadSubscriptionPlans, loadMomentExperiences]);
+
+  useOnNetworkRestored(handleNetworkRestored);
   
   // Hero carousel state & swipe handlers
   const [currentHeroImage, setCurrentHeroImage] = useState(0);
@@ -463,6 +494,10 @@ export default function Home() {
 
   const categoryCardsData = useMemo(() => {
     const realOnly = (allProducts || []).filter(isRealProduct);
+    const liveMoments = (momentExperiences || [])
+      .filter(isActiveExperience)
+      .map((exp, mIdx) => mapExperienceToMomentItem(exp, mIdx))
+      .filter((m) => Boolean(m.image && m.image.trim().length > 0));
 
     return CATEGORY_SECTIONS.map((cat, idx) => {
       // Find matching products strictly in THIS category
@@ -474,7 +509,15 @@ export default function Home() {
       let image = '';
       let hoverImage: string | undefined = undefined;
 
-      if (matchingProducts.length > 0) {
+      if (cat.id === 'occasions' && liveMoments.length > 0) {
+        // Pull real-time items from the Moments (surprise experiences) catalog
+        const selectedIndex = (currentRotationCycle + idx) % liveMoments.length;
+        const selectedMoment = liveMoments[selectedIndex];
+        image = selectedMoment.images?.[0] || selectedMoment.image || cat.bannerImage || '';
+        hoverImage =
+          selectedMoment.images?.[1] ||
+          (liveMoments.length > 1 ? liveMoments[(selectedIndex + 1) % liveMoments.length].image : undefined);
+      } else if (matchingProducts.length > 0) {
         // If category has catalog products, cycle through its real products
         const selectedIndex = (currentRotationCycle + idx) % matchingProducts.length;
         const selectedProduct = matchingProducts[selectedIndex];
@@ -482,7 +525,6 @@ export default function Home() {
         hoverImage = selectedProduct?.hover_image || (Array.isArray(selectedProduct?.images) && selectedProduct.images.length > 1 ? selectedProduct.images[1] : undefined);
       } else {
         // STRICT CATEGORY ISOLATION: Never borrow products from other sections!
-        // Use the dedicated curated images present under this category (e.g. Moment Services images for Oh My Moment's)
         const fallbacks = cat.fallbackImages || [{ image: cat.bannerImage, hoverImage: undefined }];
         const fallbackIndex = (currentRotationCycle + idx) % fallbacks.length;
         const chosen = fallbacks[fallbackIndex];
@@ -496,7 +538,7 @@ export default function Home() {
         hoverImage,
       };
     });
-  }, [allProducts, currentRotationCycle]);
+  }, [allProducts, momentExperiences, currentRotationCycle]);
 
   // Load testimonials from DB if available; otherwise maintain curated client testimonials
   useEffect(() => {

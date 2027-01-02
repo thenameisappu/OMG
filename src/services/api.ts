@@ -307,7 +307,7 @@ export const customisationService = {
 // Dynamic Surprise Builder & Pincode Validation Services
 export const surpriseService = {
     getData: async (): Promise<{ success: boolean; experiences: any[]; upgrades: any[]; pincodes: string[] }> => {
-        const response = await api.get('/surprises.php?action=get_data');
+        const response = await api.get(`/surprises.php?action=get_data&_t=${Date.now()}`);
         return response.data;
     },
     checkPincode: async (pincode: string): Promise<{ valid: boolean; message: string; area_name?: string }> => {
